@@ -54,6 +54,7 @@ class JobRun:
         self.cur_delay: float = row["delay"]
         self.use_proxies = bool(row["use_proxies"])
         self.skip_existing = bool(row["skip_existing"])
+        self.skip_known_ships = bool(row["skip_known_ships"]) and row["kind"] in ("layer1_imo", "layer2")
         self.backoff_after: int = row["backoff_after"]
         self.max_backoffs: int = row["max_backoffs"]
         self.max_delay: float = row["max_delay"]
@@ -124,6 +125,18 @@ class JobRun:
                                 f"UNION SELECT photo_id FROM missing WHERE photo_id IN ({q})", items + items)
         return {r[0] for r in rows}
 
+    def _known_ships(self, conn: sqlite3.Connection, items: List[int]) -> Set[int]:
+        """Items whose ship (by IMO) is already in `ships`: an IMO job's IMOs, or a layer-2 job's
+        photo ids whose IMO came with them from layer 1."""
+        q = ",".join("?" * len(items))
+        if self.kind == "layer1_imo":
+            rows = conn.execute(f"SELECT DISTINCT imo FROM ships WHERE imo IN ({q})", items)
+        else:
+            rows = conn.execute(f"SELECT ji.item FROM job_items ji WHERE ji.job_id=? AND ji.item IN ({q}) "
+                                f"AND ji.imo IS NOT NULL AND EXISTS (SELECT 1 FROM ships s WHERE s.imo = ji.imo)",
+                                [self.job_id, *items])
+        return {r[0] for r in rows}
+
     def _pending(self, conn: sqlite3.Connection) -> Iterator[int]:
         last = -1
         while True:
@@ -134,6 +147,11 @@ class JobRun:
                 return
             last = items[-1]
             skip: Set[int] = self._existing(conn, items) if self.skip_existing else set()
+            if self.skip_known_ships:
+                known = self._known_ships(conn, items) - skip
+                if known:
+                    self.log(f"Skipped {len(known)} item(s): ship with the same IMO already scraped", to_file=False)
+                skip |= known
             if skip:
                 conn.executemany("UPDATE job_items SET state=? WHERE job_id=? AND item=?",
                                  [(db.ITEM_SKIPPED, self.job_id, i) for i in skip])
@@ -275,7 +293,8 @@ class JobRun:
             self.halt("no enabled proxies: add proxies, or edit the job and turn proxies off", error=True)
         mode = f"{len(self.runner.pool)} proxies" if self.use_proxies else "direct (no proxy)"
         self.log(f"Job {self.job_id} start: {self.kind}, {self.total} items, {self.workers} workers, "
-                 f"{self.delay}s delay, {mode}, skip existing: {self.skip_existing}")
+                 f"{self.delay}s delay, {mode}, skip existing: {self.skip_existing}"
+                 + (", skip ships already scraped (by IMO)" if self.skip_known_ships else ""))
         self.detail = "running"
 
         ex = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix=f"job{self.job_id}")

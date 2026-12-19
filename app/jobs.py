@@ -69,9 +69,11 @@ def parse_photo_id(s: Any) -> Optional[int]:
 def create_job(conn: sqlite3.Connection, kind: str, name: str, source: str, params: Dict[str, Any]) -> int:
     cur = conn.execute(
         "INSERT INTO jobs (kind, name, state, source, workers, delay, use_proxies, skip_existing, "
-        "backoff_after, max_backoffs, max_delay, created_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "skip_known_ships, backoff_after, max_backoffs, max_delay, created_at) "
+        "VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (kind, name, source, params["workers"], params["delay"], int(params["use_proxies"]),
-         int(params["skip_existing"]), params["backoff_after"], params["max_backoffs"],
+         int(params["skip_existing"]), int(params["skip_known_ships"]),
+         params["backoff_after"], params["max_backoffs"],
          params["max_delay"], now_iso()))
     return int(cur.lastrowid)
 
@@ -107,7 +109,8 @@ def add_layer2_from_layer1(conn: sqlite3.Connection, job_id: int, ids: str,
                            layer1_job: Optional[int]) -> int:
     """Photo ids from layer-1 results: ids='newest' (photo_id_1) or 'all' (photo_id_1..4).
     layer1_job: only the MMSIs / IMOs of that layer-1 job (mmsi_gallery or imo_gallery, by the
-    job's kind); None = every row of both mmsi_gallery and imo_gallery."""
+    job's kind); None = every row of both mmsi_gallery and imo_gallery.
+    Each item keeps its ship's IMO (job_items.imo) so the runner can skip ships already scraped."""
     cols = ["photo_id_1"] if ids == "newest" else db.PHOTO_ID_COLS
     if layer1_job:
         row = conn.execute("SELECT kind FROM jobs WHERE id=?", (layer1_job,)).fetchone()
@@ -120,7 +123,7 @@ def add_layer2_from_layer1(conn: sqlite3.Connection, job_id: int, ids: str,
     for table, where in sources:
         for col in cols:
             conn.execute(
-                f"INSERT OR IGNORE INTO job_items (job_id, item) "
-                f"SELECT :job, {col} FROM {table} WHERE {col} IS NOT NULL AND {where}",
+                f"INSERT OR IGNORE INTO job_items (job_id, item, imo) "
+                f"SELECT :job, {col}, imo FROM {table} WHERE {col} IS NOT NULL AND {where}",
                 {"job": job_id, "l1": layer1_job})
     return update_total(conn, job_id)

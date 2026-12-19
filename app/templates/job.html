@@ -63,6 +63,7 @@
       <input type="hidden" name="delay" value="{{ job.delay }}">
       {% if job.use_proxies %}<input type="hidden" name="use_proxies" value="on">{% endif %}
       <input type="hidden" name="skip_existing" value="on">
+      <input type="hidden" name="skip_known_ships" value="on">
       <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo per {{ id_label }}</label>
       <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids per {{ id_label }}</label>
       <button class="primary">Queue layer-2 job</button>

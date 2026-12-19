@@ -86,8 +86,10 @@ def back(url: str) -> RedirectResponse:
 
 
 def job_params(workers: int, delay: float, use_proxies: Optional[str], skip_existing: Optional[str],
-               backoff_after: int, max_backoffs: int, max_delay: float) -> Dict[str, Any]:
+               backoff_after: int, max_backoffs: int, max_delay: float,
+               skip_known_ships: Optional[str] = None) -> Dict[str, Any]:
     return {
+        "skip_known_ships": skip_known_ships is not None,
         "workers": max(1, min(int(workers), MAX_WORKERS)),
         "delay": max(0.0, min(float(delay), 300.0)),
         "use_proxies": use_proxies is not None,
@@ -221,10 +223,12 @@ def create_layer1(request: Request, name: str = Form(""), id_type: str = Form("m
                   file: Optional[UploadFile] = File(None), workers: int = Form(DEFAULT_WORKERS),
                   delay: float = Form(DEFAULT_DELAY), use_proxies: Optional[str] = Form(None),
                   skip_existing: Optional[str] = Form(None), backoff_after: int = Form(5),
-                  max_backoffs: int = Form(6), max_delay: float = Form(30)):
+                  max_backoffs: int = Form(6), max_delay: float = Form(30),
+                  skip_known_ships: Optional[str] = Form(None)):
     require_login(request)
     kind, label, valid = LAYER1_ID_TYPES.get(id_type, LAYER1_ID_TYPES["mmsi"])
-    params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
+    params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay,
+                        skip_known_ships)
     has_file = file is not None and file.filename
     if not has_file and not ids_text.strip():
         flash(request, f"Upload a CSV / text file of {label}s or paste {label}s", "error")
@@ -262,10 +266,12 @@ def create_layer2(request: Request, name: str = Form(""), source: str = Form("la
                   file: Optional[UploadFile] = File(None), workers: int = Form(DEFAULT_WORKERS),
                   delay: float = Form(DEFAULT_DELAY), use_proxies: Optional[str] = Form(None),
                   skip_existing: Optional[str] = Form(None), backoff_after: int = Form(5),
-                  max_backoffs: int = Form(6), max_delay: float = Form(30)):
+                  max_backoffs: int = Form(6), max_delay: float = Form(30),
+                  skip_known_ships: Optional[str] = Form(None)):
     require_login(request)
     layer1_job = int(layer1_job_raw) if layer1_job_raw.strip().isdigit() else None
-    params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
+    params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay,
+                        skip_known_ships)
     ids = "all" if ids == "all" else "newest"
     id_label = "all 4 photo ids" if ids == "all" else "newest photo id"
     tmp = None
@@ -377,14 +383,16 @@ def job_retry_failed(request: Request, job_id: int):
 @app.post("/jobs/{job_id}/settings")
 def job_settings(request: Request, job_id: int, workers: int = Form(...), delay: float = Form(...),
                  use_proxies: Optional[str] = Form(None), skip_existing: Optional[str] = Form(None),
-                 backoff_after: int = Form(5), max_backoffs: int = Form(6), max_delay: float = Form(30)):
+                 backoff_after: int = Form(5), max_backoffs: int = Form(6), max_delay: float = Form(30),
+                 skip_known_ships: Optional[str] = Form(None)):
     require_login(request)
-    p = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
+    p = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay,
+                   skip_known_ships)
     with db.session() as conn:
-        conn.execute("UPDATE jobs SET workers=?, delay=?, use_proxies=?, skip_existing=?, backoff_after=?, "
-                     "max_backoffs=?, max_delay=? WHERE id=?",
+        conn.execute("UPDATE jobs SET workers=?, delay=?, use_proxies=?, skip_existing=?, skip_known_ships=?, "
+                     "backoff_after=?, max_backoffs=?, max_delay=? WHERE id=?",
                      (p["workers"], p["delay"], int(p["use_proxies"]), int(p["skip_existing"]),
-                      p["backoff_after"], p["max_backoffs"], p["max_delay"], job_id))
+                      int(p["skip_known_ships"]), p["backoff_after"], p["max_backoffs"], p["max_delay"], job_id))
     runner.update_live(job_id, p["workers"], p["delay"])
     running = runner.current is not None and runner.current.job_id == job_id
     flash(request, "Saved. Workers and delay apply now; other settings on the next start" if running

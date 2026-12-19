@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Jobs{% endblock %}
 {% block content %}
-{% set p = {'workers': d.workers, 'delay': d.delay, 'use_proxies': True, 'skip_existing': True,
+{% set p = {'workers': d.workers, 'delay': d.delay, 'use_proxies': True, 'skip_existing': True, 'skip_known_ships': True,
             'backoff_after': 5, 'max_backoffs': 6, 'max_delay': 30} %}
 <div class="two">
   <section class="card">

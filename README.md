@@ -24,6 +24,7 @@ MMSI CSV ──► Layer-1 job ──► mmsi_gallery (mmsi, imo, ship_name, tot
 
 - Jobs run **one at a time**, oldest first. Each job's items are stored in the database, so a job that was running when the server stopped or crashed **resumes by itself** on the next start.
 - **Skip existing**, on by default, skips MMSIs already in `mmsi_gallery`, IMOs already in `imo_gallery` and photo ids already in `photos` or `missing`. Re-running a list only scrapes what is new.
+- **Skip ships already scraped**, on by default, avoids requests for ships whose IMO is already in `ships`: an IMO job skips those IMOs, and a layer-2 job fed from layer-1 results skips photo ids whose IMO is already there. Turn it off to refresh ship details.
 - **Speed.** Each worker waits *delay* seconds between its own requests, so the rate is about `workers ÷ (delay + response time)` requests per second.
 - **Blocks (403/429).** After 5 blocked answers in a row the job pauses for 5, 10, 20, 40, then 60 minutes. It then resumes with the delay ×1.5 and retries the blocked items first. It gives up after 6 pauses in a row with no success. All of these numbers can be changed per job.
 - With **Use proxies** on, every request (retries included) goes through the next enabled proxy. A job will not start with proxies on and none enabled, so it never silently goes direct from the server's IP.

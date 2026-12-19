@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     delay          REAL NOT NULL,
     use_proxies    INTEGER NOT NULL DEFAULT 1,
     skip_existing  INTEGER NOT NULL DEFAULT 1,
+    skip_known_ships INTEGER NOT NULL DEFAULT 1,  -- IMO / layer-2 jobs: skip items whose IMO is in ships
     backoff_after  INTEGER NOT NULL DEFAULT 5,
     max_backoffs   INTEGER NOT NULL DEFAULT 6,
     max_delay      REAL NOT NULL DEFAULT 30,
@@ -143,6 +144,7 @@ CREATE TABLE IF NOT EXISTS job_items (
     job_id  INTEGER NOT NULL,
     item    INTEGER NOT NULL,
     state   INTEGER NOT NULL DEFAULT 0,       -- 0 pending, 1 ok, 2 failed, 3 skipped, 4 missing
+    imo     INTEGER,                          -- layer 2: the photo's ship IMO, when fed from layer 1
     PRIMARY KEY (job_id, item)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS job_items_state ON job_items(job_id, state);
@@ -191,9 +193,18 @@ def session() -> Iterator[sqlite3.Connection]:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Bring tables created by older versions (or by marine-scrapper) up to SCHEMA."""
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(imo_gallery)")}
+    def columns(table: str) -> set:
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+    cols = columns("imo_gallery")
     if cols and "mmsi" not in cols:
         conn.execute("ALTER TABLE imo_gallery ADD COLUMN mmsi INTEGER")
+    cols = columns("jobs")
+    if cols and "skip_known_ships" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN skip_known_ships INTEGER NOT NULL DEFAULT 1")
+    cols = columns("job_items")
+    if cols and "imo" not in cols:
+        conn.execute("ALTER TABLE job_items ADD COLUMN imo INTEGER")
 
 
 def init_db() -> None:
