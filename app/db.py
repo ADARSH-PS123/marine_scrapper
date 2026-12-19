@@ -25,14 +25,15 @@ CREATE TABLE IF NOT EXISTS mmsi_gallery (
 );
 CREATE INDEX IF NOT EXISTS mmsi_gallery_imo ON mmsi_gallery(imo);
 
--- Layer 1 by IMO: IMO -> newest photo ids (gallery?imo=...)
+-- Layer 1 by IMO: IMO -> newest photo ids (gallery?imo=...). Same as marine-scrapper's imo_gallery
+-- plus mmsi, kept last so a table brought over from there and migrated has the same column order.
 CREATE TABLE IF NOT EXISTS imo_gallery (
     imo           INTEGER PRIMARY KEY,
-    mmsi          INTEGER,
     ship_name     TEXT,
     total_photos  INTEGER NOT NULL,
     {", ".join(f"{c} INTEGER" for c in PHOTO_ID_COLS)},
-    scraped_at    TEXT NOT NULL
+    scraped_at    TEXT NOT NULL,
+    mmsi          INTEGER
 );
 CREATE INDEX IF NOT EXISTS imo_gallery_mmsi ON imo_gallery(mmsi);
 
@@ -188,6 +189,14 @@ def session() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring tables created by older versions (or by marine-scrapper) up to SCHEMA."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(imo_gallery)")}
+    if cols and "mmsi" not in cols:
+        conn.execute("ALTER TABLE imo_gallery ADD COLUMN mmsi INTEGER")
+
+
 def init_db() -> None:
     with session() as conn:
+        _migrate(conn)
         conn.executescript(SCHEMA)
