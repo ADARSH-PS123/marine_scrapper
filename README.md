@@ -114,3 +114,4 @@ app/
   templates/   pages      static/   css + live-status js
 deploy/        setup.sh, scrapper.service, nginx.conf.example
 ```
+# marine_scrapper
