@@ -5,13 +5,18 @@
             'backoff_after': 5, 'max_backoffs': 6, 'max_delay': 30} %}
 <div class="two">
   <section class="card">
-    <h2>Layer 1 · MMSI → photo ids</h2>
-    <p class="muted">Upload a CSV with an <code>mmsi</code> column (or a text file, one MMSI per line), or paste MMSIs.
-      Stores up to 4 newest photo ids per MMSI.</p>
+    <h2>Layer 1 · MMSI / IMO → photo ids</h2>
+    <p class="muted">Upload a CSV with an <code>mmsi</code> or <code>imo</code> column (or a text file, one number
+      per line), or paste numbers. Stores up to 4 newest photo ids per MMSI / IMO.</p>
     <form method="post" action="/jobs/layer1" enctype="multipart/form-data">
-      <label>Name <input name="name" placeholder="optional, e.g. December MMSI list"></label>
-      <label>MMSI file <input type="file" name="file" accept=".csv,.txt,.tsv"></label>
-      <label>…or paste MMSIs <textarea name="mmsi_text" rows="3" placeholder="636022600&#10;538007800"></textarea></label>
+      <fieldset>
+        <legend>Look ships up by</legend>
+        <label class="check"><input type="radio" name="id_type" value="mmsi" checked> MMSI (9 digits)</label>
+        <label class="check"><input type="radio" name="id_type" value="imo"> IMO number (7 digits, check digit verified)</label>
+      </fieldset>
+      <label>Name <input name="name" placeholder="optional, e.g. December ship list"></label>
+      <label>File <input type="file" name="file" accept=".csv,.txt,.tsv"></label>
+      <label>…or paste numbers <textarea name="ids_text" rows="3" placeholder="636022600&#10;538007800&#10;or IMOs: 9811000"></textarea></label>
       {% include "_params.html" %}
       <button class="primary">Queue layer-1 job</button>
     </form>
@@ -21,24 +26,25 @@
     <h2>Layer 2 · photo id → ship details</h2>
     <p class="muted">Feed layer-1 results (or a file of photo ids) to scrape each photo page:
       ship IMO, MMSI, type, tonnage, flag, owner, photo info. {{ "{:,}".format(gallery[1]) }} of
-      {{ "{:,}".format(gallery[0]) }} scraped MMSIs have photos.</p>
+      {{ "{:,}".format(gallery[0]) }} scraped MMSIs and {{ "{:,}".format(imo_gallery[1]) }} of
+      {{ "{:,}".format(imo_gallery[0]) }} scraped IMOs have photos.</p>
     <form method="post" action="/jobs/layer2" enctype="multipart/form-data">
       <label>Name <input name="name" placeholder="optional"></label>
       <fieldset>
         <legend>Photo ids from</legend>
-        <label class="check"><input type="radio" name="source" value="layer1_all" checked> All layer-1 results</label>
+        <label class="check"><input type="radio" name="source" value="layer1_all" checked> All layer-1 results (MMSI and IMO)</label>
         <label class="check"><input type="radio" name="source" value="layer1_job"> One layer-1 job:
           <select name="layer1_job">
             <option value="">choose…</option>
-            {% for j in layer1_jobs %}<option value="{{ j.id }}">#{{ j.id }} {{ j.name }}</option>{% endfor %}
+            {% for j in layer1_jobs %}<option value="{{ j.id }}">#{{ j.id }} ({{ 'IMO' if j.kind == 'layer1_imo' else 'MMSI' }}) {{ j.name }}</option>{% endfor %}
           </select></label>
         <label class="check"><input type="radio" name="source" value="upload"> Upload a file of photo ids:
           <input type="file" name="file" accept=".csv,.txt"></label>
       </fieldset>
       <fieldset>
-        <legend>Which ids per MMSI (layer-1 sources)</legend>
+        <legend>Which ids per MMSI / IMO (layer-1 sources)</legend>
         <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo only
-          (1 request per MMSI; ship details are the same on every photo)</label>
+          (1 request per MMSI / IMO; ship details are the same on every photo)</label>
         <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids (up to 4× the requests)</label>
       </fieldset>
       {% include "_params.html" %}

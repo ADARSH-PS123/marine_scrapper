@@ -6,7 +6,8 @@
   <h1>#{{ job.id }} · {{ job.name }}</h1>
   <span class="badge {{ job.state }}">{{ job.state }}</span>
 </div>
-<p class="muted">{{ 'Layer 1 · MMSI → photo ids' if job.kind == 'layer1' else 'Layer 2 · photo id → ship details' }}
+{% set id_label = 'IMO' if job.kind == 'layer1_imo' else 'MMSI' %}
+<p class="muted">{{ KINDS.get(job.kind, ('', job.kind))[1] }}
   · source: {{ job.source }} · created {{ job.created_at[:16].replace('T', ' ') }}
   {% if job.finished_at %} · finished {{ job.finished_at[:16].replace('T', ' ') }}{% endif %}</p>
 {% if job.message %}<div class="flash {{ 'error' if job.state == 'error' else 'info' }}">{{ job.message }}</div>{% endif %}
@@ -52,7 +53,7 @@
       <button class="primary">Download</button>
     </form>
 
-    {% if job.kind == 'layer1' %}
+    {% if job.kind in ('layer1', 'layer1_imo') %}
     <h2>Feed to layer 2</h2>
     <p class="muted">Queue a layer-2 job for the photo ids this job found.</p>
     <form method="post" action="/jobs/layer2">
@@ -62,8 +63,8 @@
       <input type="hidden" name="delay" value="{{ job.delay }}">
       {% if job.use_proxies %}<input type="hidden" name="use_proxies" value="on">{% endif %}
       <input type="hidden" name="skip_existing" value="on">
-      <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo per MMSI</label>
-      <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids per MMSI</label>
+      <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo per {{ id_label }}</label>
+      <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids per {{ id_label }}</label>
       <button class="primary">Queue layer-2 job</button>
     </form>
     {% if children %}

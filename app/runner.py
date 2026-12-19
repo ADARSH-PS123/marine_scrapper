@@ -1,6 +1,6 @@
 """Background job runner: one job at a time (1-core VPS), in a thread inside the web process.
 
-A job's items (MMSIs or photo ids) live in job_items, so a job resumes where it stopped after
+A job's items (MMSIs, IMOs or photo ids) live in job_items, so a job resumes where it stopped after
 a restart. Fetching runs in worker threads; all database writes stay on the job thread.
 
 Auto backoff (same as the marine-scrapper CLI): after `backoff_after` blocked answers
@@ -21,7 +21,14 @@ from typing import Any, Deque, Dict, Iterator, List, Optional, Set, Tuple
 from . import db
 from .config import LOG_DIR, MAX_WORKERS
 from .scraper import (Cancelled, NotFound, ProxyPool, blocked_status, now_iso, proxy_host, save_gallery,
-                      save_missing, save_photo, scrape_mmsi, scrape_photo)
+                      save_imo_gallery, save_missing, save_photo, scrape_imo, scrape_mmsi, scrape_photo)
+
+# job kind -> (scrape function, save function)
+KINDS = {
+    "layer1": (scrape_mmsi, save_gallery),
+    "layer1_imo": (scrape_imo, save_imo_gallery),
+    "layer2": (scrape_photo, save_photo),
+}
 
 BACKOFF_BASE_S = 300      # first cool-down; doubles each time, up to BACKOFF_MAX_S
 BACKOFF_MAX_S = 3600
@@ -109,8 +116,9 @@ class JobRun:
     # -- items ---------------------------------------------------------------
     def _existing(self, conn: sqlite3.Connection, items: List[int]) -> Set[int]:
         q = ",".join("?" * len(items))
-        if self.kind == "layer1":
-            rows = conn.execute(f"SELECT mmsi FROM mmsi_gallery WHERE mmsi IN ({q})", items)
+        if self.kind in db.LAYER1:
+            table, key, _ = db.LAYER1[self.kind]
+            rows = conn.execute(f"SELECT {key} FROM {table} WHERE {key} IN ({q})", items)
         else:
             rows = conn.execute(f"SELECT photo_id FROM photos WHERE photo_id IN ({q}) "
                                 f"UNION SELECT photo_id FROM missing WHERE photo_id IN ({q})", items + items)
@@ -139,7 +147,7 @@ class JobRun:
         if self.stop.is_set():
             return item, "cancelled", None, None
         pool = self.runner.pool if self.use_proxies else None
-        scrape = scrape_mmsi if self.kind == "layer1" else scrape_photo
+        scrape = KINDS[self.kind][0]
         try:
             value, used = scrape(item, pool, self.stop.wait, lambda m: self.log(f"  {item}: {m}"))
             result = (item, "ok", value, used)
@@ -158,12 +166,13 @@ class JobRun:
             return
         via = f"[{proxy_host(used)}]"
         ps = self.proxy_stats[used] if used else None
-        label = "MMSI" if self.kind == "layer1" else "photo"
+        layer1 = self.kind in db.LAYER1
+        label = db.LAYER1[self.kind][2] if layer1 else "photo"
         if status in ("ok", "miss"):
             if status == "ok":
-                (save_gallery if self.kind == "layer1" else save_photo)(conn, value)
+                KINDS[self.kind][1](conn, value)
                 state, key = db.ITEM_OK, "ok"
-                if self.kind == "layer1":
+                if layer1:
                     ids = ", ".join(map(str, value["photo_ids"])) or "-"
                     self.log(f"OK    {label} {item}  {value['ship_name'] or '-'}  {value['total_photos']} photos  "
                              f"ids: {ids}  {via}", to_file=False)

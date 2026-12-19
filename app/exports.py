@@ -20,6 +20,11 @@ DATASETS: Dict[str, Tuple[str, str, str, str]] = {
         "SELECT * FROM mmsi_gallery {where} ORDER BY mmsi",
         "layer1", "WHERE mmsi IN (SELECT item FROM job_items WHERE job_id=:job)",
     ),
+    "layer1_imo": (
+        "Layer 1: IMO → photo ids (imo_gallery)",
+        "SELECT * FROM imo_gallery {where} ORDER BY imo",
+        "layer1_imo", "WHERE imo IN (SELECT item FROM job_items WHERE job_id=:job)",
+    ),
     "layer2": (
         "Layer 2: photo + ship details (photos_full)",
         "SELECT * FROM photos_full {where} ORDER BY photo_id",
@@ -37,6 +42,13 @@ DATASETS: Dict[str, Tuple[str, str, str, str]] = {
         "g.photo_id_3, g.photo_id_4, g.scraped_at AS layer1_scraped_at, f.* "
         "FROM mmsi_gallery g LEFT JOIN photos_full f ON f.photo_id = g.photo_id_1 {where} ORDER BY g.mmsi",
         "layer1", "WHERE g.mmsi IN (SELECT item FROM job_items WHERE job_id=:job)",
+    ),
+    "combined_imo": (
+        "Combined: every IMO with the details of its newest photo",
+        "SELECT g.imo AS input_imo, g.total_photos AS imo_total_photos, g.photo_id_1, g.photo_id_2, "
+        "g.photo_id_3, g.photo_id_4, g.scraped_at AS layer1_scraped_at, f.* "
+        "FROM imo_gallery g LEFT JOIN photos_full f ON f.photo_id = g.photo_id_1 {where} ORDER BY g.imo",
+        "layer1_imo", "WHERE g.imo IN (SELECT item FROM job_items WHERE job_id=:job)",
     ),
 }
 FORMATS = {"csv": "CSV", "xlsx": "Excel (.xlsx)", "jsonl": "JSON Lines", "json": "JSON"}
@@ -152,7 +164,7 @@ def write_xlsx(dataset: str, job: Optional[int]) -> Path:
         conn.close()
 
 
-DATA_TABLES = ["mmsi_gallery", "ships", "photos", "missing"]
+DATA_TABLES = ["mmsi_gallery", "imo_gallery", "ships", "photos", "missing"]
 
 
 def write_sqlite() -> Path:
@@ -189,6 +201,10 @@ def preview(conn: sqlite3.Connection, dataset: str, search: str = "", limit: int
     if dataset == "layer1":
         sql = "SELECT * FROM mmsi_gallery"
         where = "mmsi = :n OR imo = :n OR photo_id_1 = :n OR ship_name LIKE :s"
+        order = "scraped_at DESC"
+    elif dataset == "layer1_imo":
+        sql = "SELECT * FROM imo_gallery"
+        where = "imo = :n OR mmsi = :n OR photo_id_1 = :n OR ship_name LIKE :s"
         order = "scraped_at DESC"
     elif dataset == "ships":
         sql = "SELECT * FROM ships"

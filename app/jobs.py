@@ -1,15 +1,20 @@
-"""Creating jobs: parse uploaded MMSI / photo id lists, or feed layer-1 results to layer 2."""
+"""Creating jobs: parse uploaded MMSI / IMO / photo id lists, or feed layer-1 results to layer 2."""
 
 import csv
 import io
 import re
 import sqlite3
-from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
 from . import db
-from .scraper import now_iso, parse_mmsi
+from .scraper import now_iso, parse_imo, parse_mmsi
 
 INSERT_BATCH = 5000
+# CSV header names looked for, per layer-1 kind (case-insensitive)
+LAYER1_COLUMNS = {
+    "layer1": ("mmsi", "mmsi_no", "mmsi_number", "mmsi number"),
+    "layer1_imo": ("imo", "imo_no", "imo_number", "imo number", "imo no", "imo no."),
+}
 
 
 def _text_lines(f: BinaryIO) -> Iterator[str]:
@@ -17,9 +22,10 @@ def _text_lines(f: BinaryIO) -> Iterator[str]:
     yield from io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace", newline="")
 
 
-def read_values(f: BinaryIO, filename: str, column: str) -> Iterator[str]:
-    """Values from an upload: a CSV with a `column` header (case-insensitive, else the first
-    column), or plain text with one value per line (# comments ok)."""
+def read_values(f: BinaryIO, filename: str, column: Union[str, Sequence[str]]) -> Iterator[str]:
+    """Values from an upload: a CSV with a `column` header (case-insensitive; several names may be
+    given, the first found wins; else the first column), or plain text with one value per line
+    (# comments ok)."""
     lines = _text_lines(f)
     first = next(lines, None)
     if first is None:
@@ -37,8 +43,10 @@ def read_values(f: BinaryIO, filename: str, column: str) -> Iterator[str]:
     reader = csv.reader(_chain([first], lines), dialect)
     header = next(reader, [])
     names = [h.strip().lower() for h in header]
-    if column in names:
-        idx = names.index(column)
+    wanted = [column] if isinstance(column, str) else list(column)
+    found = next((c for c in wanted if c in names), None)
+    if found is not None:
+        idx = names.index(found)
     else:
         idx = 0
         yield header[0] if header else ""     # no header row: the first line is data
@@ -70,7 +78,7 @@ def create_job(conn: sqlite3.Connection, kind: str, name: str, source: str, para
 
 def add_items(conn: sqlite3.Connection, job_id: int, values: Iterable[str], kind: str) -> Tuple[int, int]:
     """Insert parsed items (deduplicated). Returns (added, rejected)."""
-    parse = parse_mmsi if kind == "layer1" else parse_photo_id
+    parse = {"layer1": parse_mmsi, "layer1_imo": parse_imo}.get(kind, parse_photo_id)
     batch: List[Tuple[int, int]] = []
     rejected = 0
     for v in values:
@@ -97,13 +105,22 @@ def update_total(conn: sqlite3.Connection, job_id: int) -> int:
 
 def add_layer2_from_layer1(conn: sqlite3.Connection, job_id: int, ids: str,
                            layer1_job: Optional[int]) -> int:
-    """Photo ids from mmsi_gallery: ids='newest' (photo_id_1) or 'all' (photo_id_1..4).
-    layer1_job: only MMSIs of that layer-1 job; None = every MMSI in mmsi_gallery."""
+    """Photo ids from layer-1 results: ids='newest' (photo_id_1) or 'all' (photo_id_1..4).
+    layer1_job: only the MMSIs / IMOs of that layer-1 job (mmsi_gallery or imo_gallery, by the
+    job's kind); None = every row of both mmsi_gallery and imo_gallery."""
     cols = ["photo_id_1"] if ids == "newest" else db.PHOTO_ID_COLS
-    where = "mmsi IN (SELECT item FROM job_items WHERE job_id=:l1)" if layer1_job else "1=1"
-    for col in cols:
-        conn.execute(
-            f"INSERT OR IGNORE INTO job_items (job_id, item) "
-            f"SELECT :job, {col} FROM mmsi_gallery WHERE {col} IS NOT NULL AND {where}",
-            {"job": job_id, "l1": layer1_job})
+    if layer1_job:
+        row = conn.execute("SELECT kind FROM jobs WHERE id=?", (layer1_job,)).fetchone()
+        if not row or row["kind"] not in db.LAYER1:
+            return update_total(conn, job_id)
+        table, key, _ = db.LAYER1[row["kind"]]
+        sources = [(table, f"{key} IN (SELECT item FROM job_items WHERE job_id=:l1)")]
+    else:
+        sources = [(table, "1=1") for table, _, _ in db.LAYER1.values()]
+    for table, where in sources:
+        for col in cols:
+            conn.execute(
+                f"INSERT OR IGNORE INTO job_items (job_id, item) "
+                f"SELECT :job, {col} FROM {table} WHERE {col} IS NOT NULL AND {where}",
+                {"job": job_id, "l1": layer1_job})
     return update_total(conn, job_id)

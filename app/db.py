@@ -10,7 +10,7 @@ from typing import Iterator
 
 from .config import DB_PATH
 
-MAX_IDS = 4   # photo ids kept per MMSI by layer 1
+MAX_IDS = 4   # photo ids kept per MMSI / IMO by layer 1
 PHOTO_ID_COLS = [f"photo_id_{i}" for i in range(1, MAX_IDS + 1)]
 
 SCHEMA = f"""
@@ -24,6 +24,17 @@ CREATE TABLE IF NOT EXISTS mmsi_gallery (
     scraped_at    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mmsi_gallery_imo ON mmsi_gallery(imo);
+
+-- Layer 1 by IMO: IMO -> newest photo ids (gallery?imo=...)
+CREATE TABLE IF NOT EXISTS imo_gallery (
+    imo           INTEGER PRIMARY KEY,
+    mmsi          INTEGER,
+    ship_name     TEXT,
+    total_photos  INTEGER NOT NULL,
+    {", ".join(f"{c} INTEGER" for c in PHOTO_ID_COLS)},
+    scraped_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS imo_gallery_mmsi ON imo_gallery(mmsi);
 
 -- Layer 2: photo id -> ship + photo details (same as shipspotting.py)
 CREATE TABLE IF NOT EXISTS ships (
@@ -107,7 +118,8 @@ FROM photos p LEFT JOIN ships s ON s.ship_id = p.ship_id;
 -- App tables
 CREATE TABLE IF NOT EXISTS jobs (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind           TEXT NOT NULL,             -- layer1 (MMSI -> photo ids) | layer2 (photo id -> details)
+    kind           TEXT NOT NULL,             -- layer1 (MMSI -> photo ids) | layer1_imo (IMO -> photo ids)
+                                              -- | layer2 (photo id -> details)
     name           TEXT NOT NULL,
     state          TEXT NOT NULL,             -- queued | running | stopping | stopped | done | error
     source         TEXT,                      -- where the items came from, for display
@@ -125,7 +137,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at    TEXT
 );
 
--- One row per input item (MMSI or photo id). Lets a job resume after a restart.
+-- One row per input item (MMSI, IMO or photo id). Lets a job resume after a restart.
 CREATE TABLE IF NOT EXISTS job_items (
     job_id  INTEGER NOT NULL,
     item    INTEGER NOT NULL,
@@ -150,6 +162,9 @@ CREATE TABLE IF NOT EXISTS proxies (
 """
 
 ITEM_PENDING, ITEM_OK, ITEM_FAILED, ITEM_SKIPPED, ITEM_MISSING = 0, 1, 2, 3, 4
+
+# layer-1 job kind -> (gallery table, its key column, label)
+LAYER1 = {"layer1": ("mmsi_gallery", "mmsi", "MMSI"), "layer1_imo": ("imo_gallery", "imo", "IMO")}
 
 
 def connect() -> sqlite3.Connection:

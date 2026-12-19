@@ -45,6 +45,12 @@ app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, session_cookie="scr
                    max_age=7 * 24 * 3600, same_site="strict", https_only=COOKIE_SECURE)
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=APP_DIR / "templates")
+# job kind -> (short label for tables, long label for the job page)
+templates.env.globals["KINDS"] = {
+    "layer1": ("1 · MMSI → ids", "Layer 1 · MMSI → photo ids"),
+    "layer1_imo": ("1 · IMO → ids", "Layer 1 · IMO → photo ids"),
+    "layer2": ("2 · id → details", "Layer 2 · photo id → ship details"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -194,47 +200,59 @@ def jobs_page(request: Request):
     require_login(request)
     with db.session() as conn:
         rows = job_rows(conn)
-        layer1_jobs = conn.execute("SELECT id, name FROM jobs WHERE kind='layer1' ORDER BY id DESC").fetchall()
+        layer1_jobs = conn.execute("SELECT id, kind, name FROM jobs WHERE kind IN ('layer1', 'layer1_imo') "
+                                   "ORDER BY id DESC").fetchall()
         gallery = conn.execute("SELECT COUNT(*), COUNT(photo_id_1) FROM mmsi_gallery").fetchone()
-    return render(request, "jobs.html", jobs=rows, layer1_jobs=layer1_jobs, gallery=gallery, d=defaults())
+        imo_gallery = conn.execute("SELECT COUNT(*), COUNT(photo_id_1) FROM imo_gallery").fetchone()
+    return render(request, "jobs.html", jobs=rows, layer1_jobs=layer1_jobs, gallery=gallery,
+                  imo_gallery=imo_gallery, d=defaults())
+
+
+# id_type form value -> (job kind, label, what a valid value is)
+LAYER1_ID_TYPES = {
+    "mmsi": ("layer1", "MMSI", "9-digit MMSIs"),
+    "imo": ("layer1_imo", "IMO", "7-digit IMO numbers with a valid check digit"),
+}
 
 
 @app.post("/jobs/layer1")
-def create_layer1(request: Request, name: str = Form(""), mmsi_text: str = Form(""),
+def create_layer1(request: Request, name: str = Form(""), id_type: str = Form("mmsi"),
+                  ids_text: str = Form(""),
                   file: Optional[UploadFile] = File(None), workers: int = Form(DEFAULT_WORKERS),
                   delay: float = Form(DEFAULT_DELAY), use_proxies: Optional[str] = Form(None),
                   skip_existing: Optional[str] = Form(None), backoff_after: int = Form(5),
                   max_backoffs: int = Form(6), max_delay: float = Form(30)):
     require_login(request)
+    kind, label, valid = LAYER1_ID_TYPES.get(id_type, LAYER1_ID_TYPES["mmsi"])
     params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
     has_file = file is not None and file.filename
-    if not has_file and not mmsi_text.strip():
-        flash(request, "Upload a CSV / text file of MMSIs or paste MMSIs", "error")
+    if not has_file and not ids_text.strip():
+        flash(request, f"Upload a CSV / text file of {label}s or paste {label}s", "error")
         return back("/jobs")
     source = file.filename if has_file else "pasted list"
     tmp = save_upload(file) if has_file else None
     try:
         with db.session() as conn:
-            job_id = jobs.create_job(conn, "layer1", name.strip() or f"MMSI list: {source}", source, params)
+            job_id = jobs.create_job(conn, kind, name.strip() or f"{label} list: {source}", source, params)
             total, rejected = 0, 0
             if tmp:
                 with open(tmp, "rb") as f:
-                    total, rejected = jobs.add_items(conn, job_id, jobs.read_values(f, file.filename, "mmsi"),
-                                                     "layer1")
-            if mmsi_text.strip():
-                values = re.split(r"[\s,;]+", mmsi_text)
-                total, r2 = jobs.add_items(conn, job_id, values, "layer1")
+                    values = jobs.read_values(f, file.filename, jobs.LAYER1_COLUMNS[kind])
+                    total, rejected = jobs.add_items(conn, job_id, values, kind)
+            if ids_text.strip():
+                values = re.split(r"[\s,;]+", re.sub(r"(?i)\b(imo|mmsi)[\s:#-]+", "", ids_text))
+                total, r2 = jobs.add_items(conn, job_id, values, kind)
                 rejected += r2
             if total == 0:
                 conn.rollback()
-                flash(request, f"No valid 9-digit MMSIs found ({rejected} rejected values)", "error")
+                flash(request, f"No valid {valid} found ({rejected} rejected values)", "error")
                 return back("/jobs")
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
     runner.poke()
-    note = f", {rejected} values skipped (not 9-digit MMSIs)" if rejected else ""
-    flash(request, f"Layer-1 job {job_id} queued: {total} MMSIs{note}")
+    note = f", {rejected} values skipped (not {valid})" if rejected else ""
+    flash(request, f"Layer-1 job {job_id} queued: {total} {label}s{note}")
     return back(f"/jobs/{job_id}")
 
 
@@ -261,9 +279,14 @@ def create_layer2(request: Request, name: str = Form(""), source: str = Form("la
         if not layer1_job:
             flash(request, "Choose the layer-1 job to feed", "error")
             return back("/jobs")
-        desc = f"layer-1 job {layer1_job}, {id_label} per MMSI"
+        with db.session() as conn:
+            row = conn.execute("SELECT kind FROM jobs WHERE id=?", (layer1_job,)).fetchone()
+        if not row or row["kind"] not in db.LAYER1:
+            flash(request, f"Job {layer1_job} is not a layer-1 job", "error")
+            return back("/jobs")
+        desc = f"layer-1 job {layer1_job}, {id_label} per {db.LAYER1[row['kind']][2]}"
     else:
-        desc = f"all layer-1 results, {id_label} per MMSI"
+        desc = f"all layer-1 results, {id_label} per MMSI / IMO"
     try:
         with db.session() as conn:
             job_id = jobs.create_job(conn, "layer2", name.strip() or f"Photo details: {desc}", desc, params)
@@ -521,7 +544,7 @@ def proxies_bulk(request: Request, action: str = Form(...)):
 @app.get("/data", response_class=HTMLResponse)
 def data_page(request: Request, dataset: str = "layer1", q: str = ""):
     require_login(request)
-    dataset = dataset if dataset in ("layer1", "layer2", "ships") else "layer1"
+    dataset = dataset if dataset in ("layer1", "layer1_imo", "layer2", "ships") else "layer1"
     with db.session() as conn:
         cols, rows = exports.preview(conn, dataset, q)
         counts = exports.counts(conn)

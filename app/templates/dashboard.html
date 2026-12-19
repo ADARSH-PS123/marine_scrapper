@@ -3,6 +3,7 @@
 {% block content %}
 <div class="tiles">
   <a class="tile" href="/data?dataset=layer1"><b>{{ "{:,}".format(data.mmsi_gallery) }}</b><span>MMSIs scraped (layer 1)</span></a>
+  <a class="tile" href="/data?dataset=layer1_imo"><b>{{ "{:,}".format(data.imo_gallery) }}</b><span>IMOs scraped (layer 1)</span></a>
   <a class="tile" href="/data?dataset=layer2"><b>{{ "{:,}".format(data.photos) }}</b><span>photos with details (layer 2)</span></a>
   <a class="tile" href="/data?dataset=ships"><b>{{ "{:,}".format(data.ships) }}</b><span>ships</span></a>
   <a class="tile" href="/proxies"><b>{{ proxies_enabled }} / {{ proxies_total }}</b><span>proxies enabled</span></a>

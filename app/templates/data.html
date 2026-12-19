@@ -6,6 +6,7 @@
     <label>Table
       <select name="dataset" onchange="this.form.submit()">
         <option value="layer1" {{ 'selected' if dataset == 'layer1' }}>Layer 1: MMSI → photo ids ({{ "{:,}".format(counts.mmsi_gallery) }})</option>
+        <option value="layer1_imo" {{ 'selected' if dataset == 'layer1_imo' }}>Layer 1: IMO → photo ids ({{ "{:,}".format(counts.imo_gallery) }})</option>
         <option value="layer2" {{ 'selected' if dataset == 'layer2' }}>Layer 2: photos with ship details ({{ "{:,}".format(counts.photos) }})</option>
         <option value="ships" {{ 'selected' if dataset == 'ships' }}>Ships ({{ "{:,}".format(counts.ships) }})</option>
       </select></label>

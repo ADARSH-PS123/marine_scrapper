@@ -1,7 +1,7 @@
 """ShipSpotting fetching and parsing, taken from marine-scrapper (common/scrape.py,
 shipspotting/shipspotting.py, shipspotting/shipspotting_mmsi.py).
 
-Layer 1: gallery page for an MMSI -> total photo count + newest 4 photo ids.
+Layer 1: gallery page for an MMSI (or IMO) -> total photo count + newest 4 photo ids.
 Layer 2: photo page for a photo id -> ship + photo details.
 Both read the `window._INITIAL_DATA = {...}` object the pages embed.
 """
@@ -170,10 +170,10 @@ def now_iso() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Layer 1: MMSI -> photo ids
+# Layer 1: MMSI / IMO -> photo ids
 # ---------------------------------------------------------------------------
-def gallery_url(mmsi: int) -> str:
-    return f"{BASE}/photos/gallery?mmsi={mmsi}"
+def gallery_url(mmsi: int, key: str = "mmsi") -> str:
+    return f"{BASE}/photos/gallery?{key}={mmsi}"
 
 
 def parse_mmsi(s: Any) -> Optional[int]:
@@ -182,19 +182,46 @@ def parse_mmsi(s: Any) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+def imo_check_ok(n: int) -> bool:
+    """IMO check digit: digits 1-6 weighted 7..2, sum mod 10 == digit 7."""
+    d = f"{n:07d}"
+    return sum(int(c) * w for c, w in zip(d[:6], range(7, 1, -1))) % 10 == int(d[6])
+
+
+def parse_imo(s: Any) -> Optional[int]:
+    """A 7-digit IMO number with a valid check digit, or None.
+    Accepts 'IMO 9811000', 'IMO9811000', ' 9811000 ', '9811000.0', ints."""
+    m = re.fullmatch(r"(?:IMO[\s:#-]*)?(\d{7})(?:\.0+)?", str(s).strip(), re.I)
+    if not m or m.group(1) == "0000000":
+        return None
+    n = int(m.group(1))
+    return n if imo_check_ok(n) else None
+
+
 def _item_imo(item: Dict[str, Any]) -> Optional[int]:
     m = re.fullmatch(r"\d{7}", str(item.get("imo_no") or "").strip())
     return int(m.group(0)) if m and m.group(0) != "0000000" else None
 
 
-def extract_gallery(mmsi: int, raw: Dict[str, Any]) -> Dict[str, Any]:
+def _item_mmsi(item: Dict[str, Any]) -> Optional[int]:
+    for k in ("mmsi_no", "mmsi_code"):
+        n = parse_mmsi(item.get(k) or "")
+        if n:
+            return n
+    return None
+
+
+def extract_gallery(mmsi: int, raw: Dict[str, Any], key: str = "mmsi") -> Dict[str, Any]:
+    """Gallery data for the searched number. key='mmsi' (mmsi is the input; imo comes from the
+    photos) or key='imo' (the input is an IMO; mmsi comes from the photos)."""
     ph = raw.get("photos")
     if not isinstance(ph, dict) or not isinstance(ph.get("items"), list):
         raise RuntimeError("gallery data not found (page layout changed or request blocked)")
     items = ph["items"]
+    other, find = ("imo", _item_imo) if key == "mmsi" else ("mmsi", _item_mmsi)
     return {
-        "mmsi": mmsi,
-        "imo": next((i for i in map(_item_imo, items) if i), None),
+        key: mmsi,
+        other: next((i for i in map(find, items) if i), None),
         "ship_name": items[0].get("title") if items else None,
         "total_photos": int(ph.get("count") or 0),
         "photo_ids": [it["lid"] for it in items[:MAX_IDS]],
@@ -206,6 +233,11 @@ def scrape_mmsi(mmsi: int, pool: Optional[ProxyPool], sleep: Callable, log: Call
     return extract_gallery(mmsi, initial_data(page.html)), page.proxy
 
 
+def scrape_imo(imo: int, pool: Optional[ProxyPool], sleep: Callable, log: Callable):
+    page = fetch(gallery_url(imo, "imo"), pool, sleep, log)
+    return extract_gallery(imo, initial_data(page.html), "imo"), page.proxy
+
+
 _GALLERY_COLS = ["mmsi", "imo", "ship_name", "total_photos", *PHOTO_ID_COLS, "scraped_at"]
 UPSERT_GALLERY = (
     f"INSERT INTO mmsi_gallery ({', '.join(_GALLERY_COLS)}) VALUES ({', '.join('?' * len(_GALLERY_COLS))}) "
@@ -215,6 +247,18 @@ UPSERT_GALLERY = (
 def save_gallery(conn: sqlite3.Connection, g: Dict[str, Any]) -> None:
     ids = (g["photo_ids"] + [None] * MAX_IDS)[:MAX_IDS]
     conn.execute(UPSERT_GALLERY, [g["mmsi"], g["imo"], g["ship_name"], g["total_photos"], *ids, now_iso()])
+
+
+_IMO_GALLERY_COLS = ["imo", "mmsi", "ship_name", "total_photos", *PHOTO_ID_COLS, "scraped_at"]
+UPSERT_IMO_GALLERY = (
+    f"INSERT INTO imo_gallery ({', '.join(_IMO_GALLERY_COLS)}) "
+    f"VALUES ({', '.join('?' * len(_IMO_GALLERY_COLS))}) "
+    f"ON CONFLICT(imo) DO UPDATE SET " + ", ".join(f"{c}=excluded.{c}" for c in _IMO_GALLERY_COLS[1:]))
+
+
+def save_imo_gallery(conn: sqlite3.Connection, g: Dict[str, Any]) -> None:
+    ids = (g["photo_ids"] + [None] * MAX_IDS)[:MAX_IDS]
+    conn.execute(UPSERT_IMO_GALLERY, [g["imo"], g["mmsi"], g["ship_name"], g["total_photos"], *ids, now_iso()])
 
 
 # ---------------------------------------------------------------------------

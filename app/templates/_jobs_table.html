@@ -6,7 +6,7 @@
   {% for j in jobs %}
     <tr>
       <td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td>
-      <td>{{ '1 · MMSI → ids' if j.kind == 'layer1' else '2 · id → details' }}</td>
+      <td>{{ KINDS.get(j.kind, (j.kind,))[0] }}</td>
       <td><a href="/jobs/{{ j.id }}">{{ j.name }}</a></td>
       <td><span class="badge {{ j.state }}">{{ j.state }}</span></td>
       <td><div class="bar small"><div style="width: {{ j.percent }}%"></div></div>
