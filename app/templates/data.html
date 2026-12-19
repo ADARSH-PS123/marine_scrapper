@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Data{% endblock %}
+{% block content %}
+<section class="card">
+  <form method="get" action="/data" class="row">
+    <label>Table
+      <select name="dataset" onchange="this.form.submit()">
+        <option value="layer1" {{ 'selected' if dataset == 'layer1' }}>Layer 1: MMSI → photo ids ({{ "{:,}".format(counts.mmsi_gallery) }})</option>
+        <option value="layer2" {{ 'selected' if dataset == 'layer2' }}>Layer 2: photos with ship details ({{ "{:,}".format(counts.photos) }})</option>
+        <option value="ships" {{ 'selected' if dataset == 'ships' }}>Ships ({{ "{:,}".format(counts.ships) }})</option>
+      </select></label>
+    <label>Search <input name="q" value="{{ q }}" placeholder="MMSI, IMO, photo id or name"></label>
+    <button>Search</button>
+    <a class="button" href="/exports">Export…</a>
+  </form>
+  <p class="muted small">{{ 'Matches' if q else 'Latest 50 rows' }}. {{ "{:,}".format(counts.missing) }} photo ids are known to be missing.</p>
+  <div class="scroll">
+  <table class="grid small">
+    <thead><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>{% for v in r %}<td class="clip" title="{{ v if v is not none }}">
+        {%- if v is string and v.startswith('https://') %}<a href="{{ v }}" target="_blank" rel="noopener">link</a>
+        {%- else %}{{ v if v is not none else '' }}{% endif %}</td>{% endfor %}</tr>
+    {% else %}
+      <tr><td class="muted">No rows.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

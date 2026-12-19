@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Exports{% endblock %}
+{% block content %}
+<div class="two">
+<section class="card">
+  <h2>Export data</h2>
+  <form method="get" action="/export">
+    <fieldset>
+      <legend>Data</legend>
+      {% for key, ds in datasets.items() %}
+        <label class="check"><input type="radio" name="dataset" value="{{ key }}" {{ 'checked' if loop.first }}> {{ ds[0] }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="row">
+      <label>Format
+        <select name="fmt">{% for k, v in formats.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Only rows from job
+        <select name="job">
+          <option value="">all rows</option>
+          {% for j in jobs %}<option value="{{ j.id }}">#{{ j.id }} ({{ 'layer 1' if j.kind == 'layer1' else 'layer 2' }}) {{ j.name }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <button class="primary">Download</button>
+    <p class="muted small">Layer-1 and combined data filter by a layer-1 job; layer-2 and ships by a layer-2 job.
+      CSV, JSON Lines and JSON stream straight from the database. Excel is limited to 1,048,575 rows per sheet.</p>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Whole database</h2>
+  <p>SQLite file with every scraped table: <code>mmsi_gallery</code> ({{ "{:,}".format(counts.mmsi_gallery) }}),
+    <code>photos</code> ({{ "{:,}".format(counts.photos) }}), <code>ships</code> ({{ "{:,}".format(counts.ships) }}),
+    <code>missing</code> ({{ "{:,}".format(counts.missing) }}) and the <code>photos_full</code> view.
+    Jobs and proxies are left out (proxy passwords).</p>
+  <a class="button primary" href="/export/sqlite">Download SQLite</a>
+
+  <h2>What's in each export</h2>
+  <ul class="small">
+    <li><b>Layer 1</b>: mmsi, imo, ship_name, total_photos, photo_id_1…4 (newest first), scraped_at.</li>
+    <li><b>Layer 2</b>: one row per photo: photo info, port, photographer, image URLs, plus the ship:
+      name, IMO, MMSI, call sign, type, tonnage, size, build year, builder, flag, owner, manager…</li>
+    <li><b>Ships</b>: one row per ship.</li>
+    <li><b>Combined</b>: every layer-1 MMSI next to the layer-2 details of its newest photo
+      (empty where layer 2 has not run yet).</li>
+  </ul>
+</section>
+</div>
+{% endblock %}

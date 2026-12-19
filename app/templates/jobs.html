@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+{% set p = {'workers': d.workers, 'delay': d.delay, 'use_proxies': True, 'skip_existing': True,
+            'backoff_after': 5, 'max_backoffs': 6, 'max_delay': 30} %}
+<div class="two">
+  <section class="card">
+    <h2>Layer 1 · MMSI → photo ids</h2>
+    <p class="muted">Upload a CSV with an <code>mmsi</code> column (or a text file, one MMSI per line), or paste MMSIs.
+      Stores up to 4 newest photo ids per MMSI.</p>
+    <form method="post" action="/jobs/layer1" enctype="multipart/form-data">
+      <label>Name <input name="name" placeholder="optional, e.g. December MMSI list"></label>
+      <label>MMSI file <input type="file" name="file" accept=".csv,.txt,.tsv"></label>
+      <label>…or paste MMSIs <textarea name="mmsi_text" rows="3" placeholder="636022600&#10;538007800"></textarea></label>
+      {% include "_params.html" %}
+      <button class="primary">Queue layer-1 job</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Layer 2 · photo id → ship details</h2>
+    <p class="muted">Feed layer-1 results (or a file of photo ids) to scrape each photo page:
+      ship IMO, MMSI, type, tonnage, flag, owner, photo info. {{ "{:,}".format(gallery[1]) }} of
+      {{ "{:,}".format(gallery[0]) }} scraped MMSIs have photos.</p>
+    <form method="post" action="/jobs/layer2" enctype="multipart/form-data">
+      <label>Name <input name="name" placeholder="optional"></label>
+      <fieldset>
+        <legend>Photo ids from</legend>
+        <label class="check"><input type="radio" name="source" value="layer1_all" checked> All layer-1 results</label>
+        <label class="check"><input type="radio" name="source" value="layer1_job"> One layer-1 job:
+          <select name="layer1_job">
+            <option value="">choose…</option>
+            {% for j in layer1_jobs %}<option value="{{ j.id }}">#{{ j.id }} {{ j.name }}</option>{% endfor %}
+          </select></label>
+        <label class="check"><input type="radio" name="source" value="upload"> Upload a file of photo ids:
+          <input type="file" name="file" accept=".csv,.txt"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Which ids per MMSI (layer-1 sources)</legend>
+        <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo only
+          (1 request per MMSI; ship details are the same on every photo)</label>
+        <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids (up to 4× the requests)</label>
+      </fieldset>
+      {% include "_params.html" %}
+      <button class="primary">Queue layer-2 job</button>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <h2>All jobs</h2>
+  <p class="muted small">Jobs run one at a time, oldest first. A job that was running when the server stopped resumes
+    by itself on the next start.</p>
+  {% include "_jobs_table.html" %}
+</section>
+{% endblock %}

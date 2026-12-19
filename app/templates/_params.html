@@ -1,0 +1,25 @@
+{# Job speed / proxy settings. Expects `p` with workers, delay, use_proxies, skip_existing, backoff_after,
+   max_backoffs, max_delay, and `d.max_workers`. #}
+<div class="row">
+  <label>Workers <input type="number" name="workers" min="1" max="{{ d.max_workers }}" value="{{ p.workers }}">
+    <small>parallel requests</small></label>
+  <label>Delay (s) <input type="number" name="delay" min="0" step="0.1" value="{{ p.delay }}">
+    <small>each worker waits this long between its requests</small></label>
+</div>
+<div class="row">
+  <label class="check"><input type="checkbox" name="use_proxies" {{ 'checked' if p.use_proxies }}> Use proxies
+    (rotate the enabled proxies, a different one per request)</label>
+  <label class="check"><input type="checkbox" name="skip_existing" {{ 'checked' if p.skip_existing }}> Skip items
+    already in the database</label>
+</div>
+<details>
+  <summary>Block handling</summary>
+  <div class="row">
+    <label>Cool down after <input type="number" name="backoff_after" min="0" value="{{ p.backoff_after }}">
+      <small>blocked answers (403/429) in a row; 0 = never</small></label>
+    <label>Give up after <input type="number" name="max_backoffs" min="0" value="{{ p.max_backoffs }}">
+      <small>cool-downs in a row (5, 10, 20, 40, 60 min…)</small></label>
+    <label>Max delay (s) <input type="number" name="max_delay" min="0" step="0.5" value="{{ p.max_delay }}">
+      <small>each cool-down slows the delay ×1.5 up to this</small></label>
+  </div>
+</details>

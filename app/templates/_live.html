@@ -1,0 +1,27 @@
+{# Live status card, filled by app.js from /api/status. Set data-job to follow only one job. #}
+<section class="card live" id="live" data-job="{{ live_job or '' }}">
+  <div class="live-head">
+    <h2>Current job</h2>
+    <span class="badge" id="live-state">…</span>
+  </div>
+  <div id="live-idle" class="muted">No job running.</div>
+  <div id="live-body" hidden>
+    <p class="live-title"><a id="live-link" href="#"></a> <span class="muted" id="live-detail"></span></p>
+    <div class="bar"><div id="live-bar"></div></div>
+    <p class="muted" id="live-progress"></p>
+    <div class="stats">
+      <div><b id="s-ok">0</b><span>ok</span></div>
+      <div><b id="s-missing">0</b><span>missing</span></div>
+      <div><b id="s-failed">0</b><span>failed</span></div>
+      <div><b id="s-skipped">0</b><span>skipped</span></div>
+      <div><b id="s-blocked">0</b><span>blocked answers</span></div>
+      <div><b id="s-rate">0</b><span>items / min</span></div>
+      <div><b id="s-eta">–</b><span>time left</span></div>
+      <div><b id="s-cfg">–</b><span>workers · delay</span></div>
+    </div>
+    <form method="post" id="live-stop" class="inline"><button class="danger">Stop job</button></form>
+  </div>
+  <p class="muted small" id="live-foot"></p>
+  <h3>Live log</h3>
+  <pre class="log" id="live-log"></pre>
+</section>

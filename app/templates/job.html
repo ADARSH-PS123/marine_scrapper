@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job.id }}{% endblock %}
+{% block content %}
+<p><a href="/jobs">← Jobs</a></p>
+<div class="live-head">
+  <h1>#{{ job.id }} · {{ job.name }}</h1>
+  <span class="badge {{ job.state }}">{{ job.state }}</span>
+</div>
+<p class="muted">{{ 'Layer 1 · MMSI → photo ids' if job.kind == 'layer1' else 'Layer 2 · photo id → ship details' }}
+  · source: {{ job.source }} · created {{ job.created_at[:16].replace('T', ' ') }}
+  {% if job.finished_at %} · finished {{ job.finished_at[:16].replace('T', ' ') }}{% endif %}</p>
+{% if job.message %}<div class="flash {{ 'error' if job.state == 'error' else 'info' }}">{{ job.message }}</div>{% endif %}
+
+<div class="tiles">
+  <div class="tile"><b>{{ "{:,}".format(job.total) }}</b><span>items</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.ok) }}</b><span>ok</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.missing) }}</b><span>missing (layer 2: no such photo)</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.failed) }}</b><span>failed</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.skipped) }}</b><span>skipped (already in DB)</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.pending) }}</b><span>pending</span></div>
+</div>
+
+<div class="actions">
+  {% if job.state in ('running', 'queued', 'stopping') %}
+    <form method="post" action="/jobs/{{ job.id }}/stop"><button class="danger">Stop</button></form>
+  {% else %}
+    <form method="post" action="/jobs/{{ job.id }}/resume"><button class="primary">{{ 'Run again' if job.state == 'done' else 'Resume' }}</button></form>
+  {% endif %}
+  {% if counts.failed %}
+    <form method="post" action="/jobs/{{ job.id }}/retry-failed"><button>Retry {{ counts.failed }} failed</button></form>
+    <a class="button" href="/jobs/{{ job.id }}/items?state=failed">Download failed list</a>
+  {% endif %}
+  <a class="button" href="/jobs/{{ job.id }}/log">Full log</a>
+  <form method="post" action="/jobs/{{ job.id }}/delete"
+        onsubmit="return confirm('Delete job {{ job.id }}? Scraped data is kept.')"><button class="link danger-text">Delete job</button></form>
+</div>
+
+{% set live_job = job.id %}
+{% include "_live.html" %}
+
+<div class="two">
+  <section class="card">
+    <h2>Export this job's results</h2>
+    <form method="get" action="/export" class="row">
+      <input type="hidden" name="job" value="{{ job.id }}">
+      <label>Data
+        <select name="dataset">
+          {% for key, ds in datasets.items() if ds[2] == job.kind %}<option value="{{ key }}">{{ ds[0] }}</option>{% endfor %}
+        </select></label>
+      <label>Format
+        <select name="fmt">{% for k, v in formats.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <button class="primary">Download</button>
+    </form>
+
+    {% if job.kind == 'layer1' %}
+    <h2>Feed to layer 2</h2>
+    <p class="muted">Queue a layer-2 job for the photo ids this job found.</p>
+    <form method="post" action="/jobs/layer2">
+      <input type="hidden" name="source" value="layer1_job">
+      <input type="hidden" name="layer1_job" value="{{ job.id }}">
+      <input type="hidden" name="workers" value="{{ job.workers }}">
+      <input type="hidden" name="delay" value="{{ job.delay }}">
+      {% if job.use_proxies %}<input type="hidden" name="use_proxies" value="on">{% endif %}
+      <input type="hidden" name="skip_existing" value="on">
+      <label class="check"><input type="radio" name="ids" value="newest" checked> Newest photo per MMSI</label>
+      <label class="check"><input type="radio" name="ids" value="all"> All 4 photo ids per MMSI</label>
+      <button class="primary">Queue layer-2 job</button>
+    </form>
+    {% if children %}
+      <p class="small">Layer-2 jobs fed from this job:
+        {% for c in children %}<a href="/jobs/{{ c.id }}">#{{ c.id }}</a> ({{ c.state }}){{ ', ' if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <form method="post" action="/jobs/{{ job.id }}/settings">
+      {% set p = job %}
+      {% include "_params.html" %}
+      <button>Save settings</button>
+      <p class="muted small">Workers and delay change a running job right away; the rest apply on the next start.</p>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Log file (last lines)</h2>
+  <p class="muted small">Errors, blocks and job events. Successful items show in the live log above.</p>
+  <pre class="log">{% for line in log_tail %}{{ line }}
+{% else %}No log yet.{% endfor %}</pre>
+</section>
+{% endblock %}

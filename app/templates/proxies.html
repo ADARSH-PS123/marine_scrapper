@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Proxies{% endblock %}
+{% block content %}
+<div class="two">
+  <section class="card">
+    <h2>Add proxies</h2>
+    <form method="post" action="/proxies/add">
+      <label>One proxy per line
+        <textarea name="text" rows="6" required placeholder="http://user:pass@1.2.3.4:8080&#10;socks5h://user:pass@host:1080&#10;1.2.3.4:8080:user:pass   (Webshare download format)&#10;1.2.3.4:8080"></textarea></label>
+      <label>Scheme for lines without one
+        <select name="scheme">
+          <option value="http">http</option><option value="socks5h">socks5h</option>
+          <option value="socks5">socks5</option><option value="https">https</option>
+        </select></label>
+      <button class="primary">Add</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>How proxies are used</h2>
+    <p>Jobs with <b>Use proxies</b> on rotate through every <b>enabled</b> proxy, a different one per request
+      (retries included). A 403 is retried on the next proxy. Changes apply to a running job right away.</p>
+    <p><b>Test</b> fetches your exit IP through the proxy, then loads one ShipSpotting page: OK means
+      ShipSpotting answered 200, so the proxy is not blocked.</p>
+    <form method="post" action="/proxies/bulk" class="actions">
+      <button name="action" value="test_all">Test all enabled</button>
+      <button name="action" value="test_disable">Test all, disable failing</button>
+      <button name="action" value="enable_all">Enable all</button>
+      <button name="action" value="disable_all">Disable all</button>
+      <button name="action" value="reset_stats">Reset counters</button>
+      <button name="action" value="delete_disabled" class="danger-text link"
+              onclick="return confirm('Delete every disabled proxy?')">Delete disabled</button>
+      <button name="action" value="delete_all" class="danger-text link"
+              onclick="return confirm('Delete ALL proxies?')">Delete all</button>
+    </form>
+    <p class="muted small">Testing many proxies takes a few seconds per proxy (8 at a time).</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Proxy list ({{ proxies|selectattr('enabled')|list|length }} enabled of {{ proxies|length }})</h2>
+  <table class="grid">
+    <thead><tr><th>#</th><th>Proxy</th><th>On</th><th class="num">OK</th><th class="num">Failed</th>
+      <th class="num">Blocked</th><th class="num">OK %</th><th>Last used</th><th>Last test</th><th>Last error</th><th></th></tr></thead>
+    <tbody>
+    {% for p in proxies %}
+      <tr class="{{ '' if p.enabled else 'off' }}">
+        <td>{{ p.id }}</td>
+        <td><code>{{ p.display }}</code></td>
+        <td><form method="post" action="/proxies/{{ p.id }}/toggle"><button class="link">{{ 'on' if p.enabled else 'off' }}</button></form></td>
+        <td class="num">{{ p.ok_count }}</td>
+        <td class="num">{{ p.fail_count }}</td>
+        <td class="num">{{ p.block_count }}</td>
+        <td class="num">{{ p.ok_rate if p.ok_rate is not none else '–' }}</td>
+        <td class="small">{{ (p.last_used or '')[:16].replace('T', ' ') }}</td>
+        <td class="small {{ 'good' if (p.test_result or '').startswith('OK') else 'bad' }}">{{ p.test_result or '' }}</td>
+        <td class="small muted clip" title="{{ p.last_error or '' }}">{{ p.last_error or '' }}</td>
+        <td class="nowrap">
+          <form method="post" action="/proxies/{{ p.id }}/test" class="inline"><button class="link">test</button></form>
+          <form method="post" action="/proxies/{{ p.id }}/delete" class="inline"><button class="link danger-text">delete</button></form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="11" class="muted">No proxies yet. Jobs with "Use proxies" on will not start until you add some.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

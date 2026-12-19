@@ -1,0 +1,25 @@
+<table class="grid">
+  <thead><tr><th>#</th><th>Layer</th><th>Name</th><th>State</th><th>Progress</th>
+    <th class="num">OK</th><th class="num">Missing</th><th class="num">Failed</th><th class="num">Skipped</th>
+    <th class="num">Pending</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for j in jobs %}
+    <tr>
+      <td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td>
+      <td>{{ '1 · MMSI → ids' if j.kind == 'layer1' else '2 · id → details' }}</td>
+      <td><a href="/jobs/{{ j.id }}">{{ j.name }}</a></td>
+      <td><span class="badge {{ j.state }}">{{ j.state }}</span></td>
+      <td><div class="bar small"><div style="width: {{ j.percent }}%"></div></div>
+        <span class="muted small">{{ j.percent }}% of {{ "{:,}".format(j.total) }}</span></td>
+      <td class="num">{{ "{:,}".format(j.counts.ok) }}</td>
+      <td class="num">{{ "{:,}".format(j.counts.missing) }}</td>
+      <td class="num">{{ "{:,}".format(j.counts.failed) }}</td>
+      <td class="num">{{ "{:,}".format(j.counts.skipped) }}</td>
+      <td class="num">{{ "{:,}".format(j.counts.pending) }}</td>
+      <td class="small">{{ j.created_at[:16].replace('T', ' ') }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="11" class="muted">No jobs yet. <a href="/jobs">Create one</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

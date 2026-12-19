@@ -1,0 +1,25 @@
+[Unit]
+Description=ShipSpotting scraper admin panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=scrapper
+Group=scrapper
+WorkingDirectory=/opt/scrapper
+# HOST/PORT defaults; .env can override them
+Environment=HOST=0.0.0.0
+Environment=PORT=8000
+EnvironmentFile=-/opt/scrapper/.env
+# One worker only: the job runner lives inside the web process.
+ExecStart=/opt/scrapper/venv/bin/uvicorn app.main:app --host ${HOST} --port ${PORT} --workers 1 --no-access-log --proxy-headers
+Restart=always
+RestartSec=5
+# Running job finishes its in-flight requests and is re-queued on stop
+TimeoutStopSec=60
+# Keep the box alive if something misbehaves (1 GB VPS)
+MemoryMax=700M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

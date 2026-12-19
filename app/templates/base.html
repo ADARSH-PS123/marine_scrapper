@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Scraper{% endblock %} · ShipSpotting scraper</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% if request.session.get('user') %}
+<header class="top">
+  <span class="brand">ShipSpotting scraper</span>
+  <nav>
+    <a href="/" class="{{ 'on' if active == 'dashboard' }}">Dashboard</a>
+    <a href="/jobs" class="{{ 'on' if active in ('jobs', 'job') }}">Jobs</a>
+    <a href="/proxies" class="{{ 'on' if active == 'proxies' }}">Proxies</a>
+    <a href="/data" class="{{ 'on' if active == 'data' }}">Data</a>
+    <a href="/exports" class="{{ 'on' if active == 'exports' }}">Exports</a>
+  </nav>
+  <form method="post" action="/logout" class="logout"><button class="link">Log out</button></form>
+</header>
+{% endif %}
+<main>
+  {% for kind, msg in messages %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<script src="/static/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
