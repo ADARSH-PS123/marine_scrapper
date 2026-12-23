@@ -115,7 +115,8 @@ CREATE TABLE IF NOT EXISTS ship_images (
     bytes          INTEGER,
     max_width      INTEGER,
     quality        INTEGER,
-    saved_at       TEXT NOT NULL
+    saved_at       TEXT NOT NULL,
+    crop_bottom    REAL NOT NULL DEFAULT 0    -- % of the height cut off the bottom
 );
 
 CREATE TABLE IF NOT EXISTS missing (
@@ -148,7 +149,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     use_proxies    INTEGER NOT NULL DEFAULT 1,
     skip_existing  INTEGER NOT NULL DEFAULT 1,
     skip_known_ships INTEGER NOT NULL DEFAULT 1,  -- IMO / layer-2 jobs: skip items whose IMO is in ships
-    options        TEXT,                      -- JSON, image jobs: size, max_width, quality
+    options        TEXT,                      -- JSON, image jobs: size, max_width, quality, crop_bottom
     backoff_after  INTEGER NOT NULL DEFAULT 5,
     max_backoffs   INTEGER NOT NULL DEFAULT 6,
     max_delay      REAL NOT NULL DEFAULT 30,
@@ -223,6 +224,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN skip_known_ships INTEGER NOT NULL DEFAULT 1")
     if cols and "options" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN options TEXT")
+    cols = columns("ship_images")
+    if cols and "crop_bottom" not in cols:
+        conn.execute("ALTER TABLE ship_images ADD COLUMN crop_bottom REAL NOT NULL DEFAULT 0")
     cols = columns("job_items")
     if cols and "imo" not in cols:
         conn.execute("ALTER TABLE job_items ADD COLUMN imo INTEGER")

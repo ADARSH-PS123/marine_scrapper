@@ -575,19 +575,19 @@ def images_page(request: Request):
         img_jobs = [j for j in job_rows(conn) if j["kind"] == "images"][:10]
     return render(request, "images.html", st=st, recent=recent, source_jobs=source_jobs, img_jobs=img_jobs,
                   sizes=images.SIZES, widths=images.WIDTHS, o=images.DEFAULTS, d=defaults(),
-                  qmin=images.MIN_QUALITY, qmax=images.MAX_QUALITY)
+                  qmin=images.MIN_QUALITY, qmax=images.MAX_QUALITY, cmax=images.MAX_CROP)
 
 
 @app.post("/images/jobs")
 def create_images_job(request: Request, scope: str = Form("all"), name: str = Form(""),
                       size: str = Form("big"), max_width: int = Form(1280), quality: int = Form(75),
-                      ids_text: str = Form(""), source_job_raw: str = Form("", alias="source_job"),
+                      crop_bottom: float = Form(0), ids_text: str = Form(""), source_job_raw: str = Form("", alias="source_job"),
                       file: Optional[UploadFile] = File(None), workers: int = Form(DEFAULT_WORKERS),
                       delay: float = Form(DEFAULT_DELAY), use_proxies: Optional[str] = Form(None),
                       skip_existing: Optional[str] = Form(None), backoff_after: int = Form(5),
                       max_backoffs: int = Form(6), max_delay: float = Form(30)):
     require_login(request)
-    opts = images.clean_options(size, max_width, quality)
+    opts = images.clean_options(size, max_width, quality, crop_bottom)
     params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
     source_job = int(source_job_raw) if source_job_raw.strip().isdigit() else None
     has_file = file is not None and file.filename
@@ -638,10 +638,11 @@ def create_images_job(request: Request, scope: str = Form("all"), name: str = Fo
 
 @app.post("/images/preview")
 def images_preview(request: Request, imo: str = Form(""), size: str = Form("big"),
-                   max_width: int = Form(1280), quality: int = Form(75), use_proxies: Optional[str] = Form(None)):
+                   max_width: int = Form(1280), quality: int = Form(75), crop_bottom: float = Form(0),
+                   use_proxies: Optional[str] = Form(None)):
     """Download + compress one ship's image without saving it, to try compression settings."""
     require_login(request)
-    opts = images.clean_options(size, max_width, quality)
+    opts = images.clean_options(size, max_width, quality, crop_bottom)
     imo_n = int(re.sub(r"(?i)^\s*imo[\s:#-]*", "", imo)) if re.fullmatch(r"(?i)\s*(imo[\s:#-]*)?\d{7}\s*", imo) else None
     if imo.strip() and imo_n is None:
         return JSONResponse({"error": "enter a 7-digit IMO number, or leave empty for a random ship"}, 400)

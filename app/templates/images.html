@@ -16,8 +16,8 @@
   <section class="card">
     <h2>Compression</h2>
     <p class="muted small">The newest photo of each ship (by IMO) is downloaded, resized and saved as
-      <code>/images/&lt;imo&gt;.jpg</code>. Images are kept as published, with the photographer's watermark;
-      the photographer's name is stored with each image.</p>
+      <code>/images/&lt;imo&gt;.jpg</code>. Images keep the photographer's watermark
+      unless you crop it off; the photographer's name is stored with each image.</p>
     <fieldset>
       <legend>Download size</legend>
       {% for k, label in sizes.items() %}
@@ -34,6 +34,10 @@
       <input type="range" name="quality" id="quality" min="{{ qmin }}" max="{{ qmax }}" step="1" value="{{ o.quality }}">
       <span class="scale"><span>{{ qmin }} · smallest</span><span>75 · balanced</span><span>{{ qmax }} · best</span></span>
       <small id="qhint"></small></label>
+    <label>Crop bottom <span class="qval" id="cval">off</span>
+      <input type="range" name="crop_bottom" id="crop" min="0" max="{{ cmax }}" step="0.5" value="{{ o.crop_bottom }}">
+      <span class="scale"><span>0 · off</span><span>{{ cmax }}% of the height</span></span>
+      <small>Cuts this share of the height off the bottom of every image, before resizing.</small></label>
     <div class="presets">
       <span class="muted small">Presets:</span>
       <button type="button" data-w="800" data-q="70">Small · 800 px q70</button>
@@ -49,7 +53,7 @@
       <button type="button" id="pv-btn" class="primary">Preview</button>
     </div>
     <div id="pv-empty" class="muted small">Downloads one image and compresses it with the settings on the left.
-      Nothing is saved. After the first preview, changing width or quality updates it straight away.</div>
+      Nothing is saved. After the first preview, changing width, quality or crop updates it straight away.</div>
     <div id="pv-body" hidden>
       <div class="pv-figure"><img id="pv-img" alt="preview"></div>
       <div class="stats">
@@ -151,6 +155,10 @@
   }
   q.addEventListener("input", showQ); showQ();
 
+  const crop = $("crop");
+  function showCrop() { $("cval").textContent = Number(crop.value) ? `${crop.value}%` : "off"; }
+  crop.addEventListener("input", showCrop); showCrop();
+
   document.querySelectorAll(".presets button").forEach((b) => b.addEventListener("click", () => {
     form.max_width.value = b.dataset.w; q.value = b.dataset.q; showQ(); schedule();
   }));
@@ -189,6 +197,7 @@
   $("pv-btn").addEventListener("click", preview);
   $("pv-imo").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); preview(); } });
   q.addEventListener("change", schedule);
+  crop.addEventListener("change", schedule);
   form.max_width.addEventListener("change", schedule);
   form.querySelectorAll("input[name=size]").forEach((el) => el.addEventListener("change", schedule));
 
