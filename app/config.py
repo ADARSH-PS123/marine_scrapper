@@ -26,7 +26,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data")).resolve()
 DB_PATH = Path(os.environ.get("DB_PATH", DATA_DIR / "ships.db")).resolve()
 LOG_DIR = DATA_DIR / "logs"
 TMP_DIR = DATA_DIR / "tmp"
-for d in (DATA_DIR, LOG_DIR, TMP_DIR):
+IMAGES_DIR = DATA_DIR / "images"       # compressed ship images, served at /images/<imo>.jpg
+for d in (DATA_DIR, LOG_DIR, TMP_DIR, IMAGES_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")

@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Images{% endblock %}
+{% block content %}
+<div class="tiles">
+  <div class="tile"><b>{{ "{:,}".format(st.saved) }}</b><span>ship images saved</span></div>
+  <div class="tile"><b>{{ "{:,}".format(st.available) }}</b><span>ships with a known photo</span></div>
+  <div class="tile"><b>{{ st.bytes | human }}</b><span>on disk{% if st.source_bytes %} (downloaded {{ st.source_bytes | human }}){% endif %}</span></div>
+  <div class="tile"><b>{{ st.avg | human }}</b><span>average per image</span></div>
+  <div class="tile"><b>{{ st.free | human }}</b><span>free disk space</span></div>
+</div>
+
+<form id="img-form" method="post" action="/images/jobs" enctype="multipart/form-data">
+{# disabled default button: Enter in a field must not submit (the first real button is "Automate all") #}
+<button type="submit" disabled hidden aria-hidden="true"></button>
+<div class="two">
+  <section class="card">
+    <h2>Compression</h2>
+    <p class="muted small">The newest photo of each ship (by IMO) is downloaded, resized and saved as
+      <code>/images/&lt;imo&gt;.jpg</code>. Images are kept as published, with the photographer's watermark;
+      the photographer's name is stored with each image.</p>
+    <fieldset>
+      <legend>Download size</legend>
+      {% for k, label in sizes.items() %}
+      <label class="check"><input type="radio" name="size" value="{{ k }}" {{ 'checked' if k == o.size }}>
+        <b>{{ k }}</b> · {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <label>Max width
+      <select name="max_width">
+        {% for w in widths %}<option value="{{ w }}" {{ 'selected' if w == o.max_width }}>{{ w ~ ' px' if w else 'Keep original width' }}</option>{% endfor %}
+      </select>
+      <small>Larger images are scaled down to this width; smaller ones are never enlarged.</small></label>
+    <label>JPEG quality <span class="qval" id="qval">{{ o.quality }}</span>
+      <input type="range" name="quality" id="quality" min="{{ qmin }}" max="{{ qmax }}" step="1" value="{{ o.quality }}">
+      <span class="scale"><span>{{ qmin }} · smallest</span><span>75 · balanced</span><span>{{ qmax }} · best</span></span>
+      <small id="qhint"></small></label>
+    <div class="presets">
+      <span class="muted small">Presets:</span>
+      <button type="button" data-w="800" data-q="70">Small · 800 px q70</button>
+      <button type="button" data-w="1280" data-q="75">Balanced · 1280 px q75</button>
+      <button type="button" data-w="1920" data-q="85">Sharp · 1920 px q85</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="live-head"><h2>Preview</h2><span class="muted small" id="pv-status"></span></div>
+    <div class="row">
+      <label>Ship IMO <input name="imo" id="pv-imo" placeholder="e.g. 9811000, or empty for a random ship"></label>
+      <button type="button" id="pv-btn" class="primary">Preview</button>
+    </div>
+    <div id="pv-empty" class="muted small">Downloads one image and compresses it with the settings on the left.
+      Nothing is saved. After the first preview, changing width or quality updates it straight away.</div>
+    <div id="pv-body" hidden>
+      <div class="pv-figure"><img id="pv-img" alt="preview"></div>
+      <div class="stats">
+        <div><b id="pv-src"></b><span>original</span></div>
+        <div><b id="pv-out"></b><span>compressed</span></div>
+        <div><b id="pv-saved" class="good"></b><span>smaller</span></div>
+      </div>
+      <p class="small" id="pv-meta"></p>
+      <p class="small muted" id="pv-est"></p>
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Fetch images</h2>
+  <div class="automate">
+    <button class="primary big" name="scope" value="all" id="automate"
+            data-count="{{ st.available }}">Automate all ships ({{ "{:,}".format(st.available) }})</button>
+    <p class="muted small">Queues one job for every ship with a known photo: download, compress and save each
+      image. Runs in the background like scrape jobs and can be stopped and resumed. With “skip items already in
+      the database” on, ships whose newest photo is already saved with these same settings are skipped, so running
+      it again only fetches new ships and newer photos. Change the settings and every image is made again.<br>
+      Press <b>Preview</b> first for a size estimate. <b>big</b> downloads ~1–5 MB per ship: through paid
+      proxies that is a lot of traffic, so consider turning proxies off below for images.</p>
+  </div>
+  <details>
+    <summary>…or only some ships</summary>
+    <div class="two">
+      <fieldset>
+        <legend>IMO list</legend>
+        <label>Paste IMOs <textarea name="ids_text" rows="3" placeholder="9811000&#10;9934735"></textarea></label>
+        <label>…or a CSV / text file with an <code>imo</code> column <input type="file" name="file" accept=".csv,.txt,.tsv"></label>
+        <button name="scope" value="list">Fetch images for this list</button>
+      </fieldset>
+      <fieldset>
+        <legend>Ships of a job</legend>
+        <label>Job <select name="source_job">
+          <option value="">choose…</option>
+          {% for j in source_jobs %}<option value="{{ j.id }}">#{{ j.id }} ({{ KINDS.get(j.kind, (j.kind,))[0] }}) {{ j.name }}</option>{% endfor %}
+        </select><small>IMO jobs: their IMOs. MMSI and layer-2 jobs: the IMOs of the ships they found.</small></label>
+        <button name="scope" value="job">Fetch images for this job's ships</button>
+      </fieldset>
+    </div>
+  </details>
+  <label>Job name <input name="name" placeholder="optional"></label>
+  {% set p = {'workers': d.workers, 'delay': d.delay, 'use_proxies': True, 'skip_existing': True,
+              'backoff_after': 5, 'max_backoffs': 6, 'max_delay': 30, 'kind': 'images'} %}
+  {% include "_params.html" %}
+</section>
+</form>
+
+<div class="two">
+  <section class="card">
+    <h2>Find a ship's image</h2>
+    <div class="row">
+      <label>IMO <input id="find-imo" placeholder="9811000"></label>
+      <button type="button" id="find-btn">Show</button>
+    </div>
+    <div id="find-out" class="small"></div>
+    <p class="muted small">Image URLs need no login: <code>{{ request.base_url }}images/&lt;imo&gt;.jpg</code></p>
+  </section>
+  <section class="card">
+    <h2>Image jobs</h2>
+    {% set jobs = img_jobs %}
+    {% include "_jobs_table.html" %}
+  </section>
+</div>
+
+{% set live_job = None %}
+{% include "_live.html" %}
+
+<section class="card">
+  <h2>Latest saved images</h2>
+  <div class="imggrid">
+    {% for r in recent %}
+    <a class="thumb" href="/images/{{ r.imo }}.jpg" target="_blank" rel="noopener">
+      <img src="/images/{{ r.imo }}.jpg" loading="lazy" alt="IMO {{ r.imo }}">
+      <span><b>{{ r.imo }}</b> {{ r.ship_name or '' }}<br>
+        <span class="muted">{{ r.width }}×{{ r.height }} · {{ r.bytes | human }}{% if r.photographer %} · © {{ r.photographer }}{% endif %}</span></span>
+    </a>
+    {% else %}
+    <p class="muted">No images yet. Press <b>Automate all ships</b> or fetch a list above.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById("img-form");
+  const $ = (id) => document.getElementById(id);
+  const q = $("quality");
+  const hints = [[50, "very small files, visible blockiness"], [65, "small files, some artefacts on close look"],
+                 [80, "good balance for photos"], [90, "high quality, bigger files"], [101, "near lossless, large files"]];
+  function showQ() {
+    $("qval").textContent = q.value;
+    $("qhint").textContent = hints.find(([max]) => Number(q.value) < max)[1];
+  }
+  q.addEventListener("input", showQ); showQ();
+
+  document.querySelectorAll(".presets button").forEach((b) => b.addEventListener("click", () => {
+    form.max_width.value = b.dataset.w; q.value = b.dataset.q; showQ(); schedule();
+  }));
+
+  let previewed = false, timer = null, seq = 0;
+  async function preview() {
+    const n = ++seq;
+    const fd = new FormData(form);
+    for (const k of ["file", "ids_text", "name", "source_job"]) fd.delete(k);
+    $("pv-status").textContent = "working…"; $("pv-btn").disabled = true;
+    try {
+      const r = await fetch("/images/preview", { method: "POST", body: fd, credentials: "same-origin" });
+      const d = await r.json();
+      if (n !== seq) return;
+      if (!r.ok) { $("pv-status").textContent = d.error || "failed"; return; }
+      previewed = true;
+      $("pv-imo").value = d.imo;
+      $("pv-empty").hidden = true; $("pv-body").hidden = false;
+      $("pv-img").src = d.data_url;
+      $("pv-src").textContent = `${d.source_width}×${d.source_height} · ${d.source_bytes_h}`;
+      $("pv-out").textContent = `${d.width}×${d.height} · ${d.bytes_h}`;
+      $("pv-saved").textContent = `${d.saved_pct}%`;
+      $("pv-meta").innerHTML = `IMO <b>${d.imo}</b> · photo <a href="https://www.shipspotting.com/photos/${d.photo_id}"
+        target="_blank" rel="noopener">${d.photo_id}</a>` + (d.photographer ? ` · © ${d.photographer}` : "");
+      $("pv-est").textContent = `If every ship's image were like this one: about ${d.est_total} on disk and ` +
+        `${d.est_download} downloaded for ${d.total_ships.toLocaleString()} ships.`;
+      $("automate").dataset.estimate = `about ${d.est_total} on disk, ${d.est_download} to download`;
+      $("pv-status").textContent = "";
+    } catch (e) {
+      $("pv-status").textContent = "cannot reach the server";
+    } finally {
+      $("pv-btn").disabled = false;
+    }
+  }
+  function schedule() { if (previewed) { clearTimeout(timer); timer = setTimeout(preview, 400); } }
+  $("pv-btn").addEventListener("click", preview);
+  $("pv-imo").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); preview(); } });
+  q.addEventListener("change", schedule);
+  form.max_width.addEventListener("change", schedule);
+  form.querySelectorAll("input[name=size]").forEach((el) => el.addEventListener("change", schedule));
+
+  $("automate").addEventListener("click", (e) => {
+    const n = Number($("automate").dataset.count).toLocaleString();
+    const est = $("automate").dataset.estimate ? `\n\nEstimate: ${$("automate").dataset.estimate}.` : "";
+    if (!confirm(`Fetch, compress and save images for all ${n} ships?${est}`)) e.preventDefault();
+  });
+
+  function find() {
+    const v = $("find-imo").value.replace(/\D/g, "");
+    if (v.length !== 7) { $("find-out").textContent = "Enter a 7-digit IMO number."; return; }
+    const url = `/images/${v}.jpg`;
+    const img = new Image();
+    img.onload = () => { $("find-out").innerHTML = `<p><a href="${url}" target="_blank">${location.origin}${url}</a></p>`;
+                         img.className = "found"; $("find-out").appendChild(img); };
+    img.onerror = () => { $("find-out").textContent = `No saved image for IMO ${v} yet.`; };
+    img.src = url + "?t=" + Date.now();
+  }
+  $("find-btn").addEventListener("click", find);
+  $("find-imo").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+})();
+</script>
+{% endblock %}

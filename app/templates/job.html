@@ -15,7 +15,7 @@
 <div class="tiles">
   <div class="tile"><b>{{ "{:,}".format(job.total) }}</b><span>items</span></div>
   <div class="tile"><b>{{ "{:,}".format(counts.ok) }}</b><span>ok</span></div>
-  <div class="tile"><b>{{ "{:,}".format(counts.missing) }}</b><span>missing (layer 2: no such photo)</span></div>
+  <div class="tile"><b>{{ "{:,}".format(counts.missing) }}</b><span>{{ 'missing (no photo known / image gone)' if job.kind == 'images' else 'missing (layer 2: no such photo)' }}</span></div>
   <div class="tile"><b>{{ "{:,}".format(counts.failed) }}</b><span>failed</span></div>
   <div class="tile"><b>{{ "{:,}".format(counts.skipped) }}</b><span>skipped (already in DB)</span></div>
   <div class="tile"><b>{{ "{:,}".format(counts.pending) }}</b><span>pending</span></div>
@@ -53,6 +53,10 @@
       <button class="primary">Download</button>
     </form>
 
+    {% if job.kind == 'images' %}
+    <p class="small">Saved images are served at <code>/images/&lt;imo&gt;.jpg</code>.
+      <a href="/images">Images page</a> shows the latest ones.</p>
+    {% endif %}
     {% if job.kind in ('layer1', 'layer1_imo') %}
     <h2>Feed to layer 2</h2>
     <p class="muted">Queue a layer-2 job for the photo ids this job found.</p>

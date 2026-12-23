@@ -44,6 +44,7 @@ class Page(NamedTuple):
     status: int
     html: str
     proxy: Optional[str] = None
+    content: bytes = b""          # body bytes, filled when fetched with binary=True
 
 
 class ProxyPool:
@@ -113,7 +114,7 @@ def _raise_for_status(r: Any, p: Optional[str]) -> None:
 
 def fetch(url: str, pool: Optional[ProxyPool] = None,
           sleep: Callable[[float], Any] = lambda s: threading.Event().wait(s),
-          log: Callable[[str], None] = lambda m: None) -> Page:
+          log: Callable[[str], None] = lambda m: None, binary: bool = False) -> Page:
     """GET a page, retrying 429/5xx and network errors, a different proxy per attempt.
 
     With 2+ proxies a 403 is retried on the next proxy (up to MAX_403_RETRIES).
@@ -142,6 +143,8 @@ def fetch(url: str, pool: Optional[ProxyPool] = None,
                 continue
             if r.status_code != 429 and r.status_code < 500:
                 _raise_for_status(r, p)
+                if binary:
+                    return Page(r.url, r.status_code, "", p, r.content)
                 return Page(r.url, r.status_code, r.text, p)
             if attempt >= MAX_RETRIES:
                 _raise_for_status(r, p)

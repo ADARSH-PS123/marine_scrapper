@@ -3,6 +3,7 @@
 Run:  uvicorn app.main:app --host 127.0.0.1 --port 8000   (one worker: the job runner lives in-process)
 """
 
+import base64
 import hmac
 import re
 import shutil
@@ -19,7 +20,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.background import BackgroundTask
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import db, exports, jobs, proxies
+from . import db, exports, images, jobs, proxies
 from .config import (ADMIN_PASSWORD, ADMIN_USER, COOKIE_SECURE, DEFAULT_DELAY, DEFAULT_WORKERS, LOG_DIR,
                      MAX_WORKERS, SECRET_KEY, TMP_DIR)
 from .runner import runner
@@ -50,6 +51,7 @@ templates.env.globals["KINDS"] = {
     "layer1": ("1 · MMSI → ids", "Layer 1 · MMSI → photo ids"),
     "layer1_imo": ("1 · IMO → ids", "Layer 1 · IMO → photo ids"),
     "layer2": ("2 · id → details", "Layer 2 · photo id → ship details"),
+    "images": ("img · IMO → jpg", "Images · IMO → compressed jpg"),
 }
 
 
@@ -549,6 +551,126 @@ def proxies_bulk(request: Request, action: str = Form(...)):
 # ---------------------------------------------------------------------------
 # Data + exports
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Images
+# ---------------------------------------------------------------------------
+def _human(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+templates.env.filters["human"] = _human
+
+
+@app.get("/images", response_class=HTMLResponse)
+def images_page(request: Request):
+    require_login(request)
+    with db.session() as conn:
+        st = images.stats(conn)
+        recent = images.recent(conn)
+        source_jobs = conn.execute("SELECT id, kind, name FROM jobs ORDER BY id DESC").fetchall()
+        img_jobs = [j for j in job_rows(conn) if j["kind"] == "images"][:10]
+    return render(request, "images.html", st=st, recent=recent, source_jobs=source_jobs, img_jobs=img_jobs,
+                  sizes=images.SIZES, widths=images.WIDTHS, o=images.DEFAULTS, d=defaults(),
+                  qmin=images.MIN_QUALITY, qmax=images.MAX_QUALITY)
+
+
+@app.post("/images/jobs")
+def create_images_job(request: Request, scope: str = Form("all"), name: str = Form(""),
+                      size: str = Form("big"), max_width: int = Form(1280), quality: int = Form(75),
+                      ids_text: str = Form(""), source_job_raw: str = Form("", alias="source_job"),
+                      file: Optional[UploadFile] = File(None), workers: int = Form(DEFAULT_WORKERS),
+                      delay: float = Form(DEFAULT_DELAY), use_proxies: Optional[str] = Form(None),
+                      skip_existing: Optional[str] = Form(None), backoff_after: int = Form(5),
+                      max_backoffs: int = Form(6), max_delay: float = Form(30)):
+    require_login(request)
+    opts = images.clean_options(size, max_width, quality)
+    params = job_params(workers, delay, use_proxies, skip_existing, backoff_after, max_backoffs, max_delay)
+    source_job = int(source_job_raw) if source_job_raw.strip().isdigit() else None
+    has_file = file is not None and file.filename
+    if scope == "all":
+        desc = "all ships with a photo"
+    elif scope == "job":
+        if not source_job:
+            flash(request, "Choose the job whose ships to use", "error")
+            return back("/images")
+        desc = f"ships of job {source_job}"
+    else:
+        if not has_file and not ids_text.strip():
+            flash(request, "Paste IMO numbers or upload a file of them", "error")
+            return back("/images")
+        desc = file.filename if has_file else "pasted IMO list"
+    tmp = save_upload(file) if scope == "list" and has_file else None
+    rejected = 0
+    try:
+        with db.session() as conn:
+            job_id = jobs.create_job(conn, "images", name.strip() or f"Images: {desc} ({images.describe(opts)})",
+                                     f"{desc}; {images.describe(opts)}", params, opts)
+            if scope == "all":
+                images.add_all_imos(conn, job_id)
+            elif scope == "job":
+                images.add_job_imos(conn, job_id, source_job)
+            else:
+                if tmp:
+                    with open(tmp, "rb") as fh:
+                        _, rejected = jobs.add_items(conn, job_id, jobs.read_values(
+                            fh, file.filename, jobs.LAYER1_COLUMNS["layer1_imo"]), "layer1_imo")
+                if ids_text.strip():
+                    values = re.split(r"[\s,;]+", re.sub(r"(?i)\bimo[\s:#-]+", "", ids_text))
+                    _, r2 = jobs.add_items(conn, job_id, values, "layer1_imo")
+                    rejected += r2
+            total = jobs.update_total(conn, job_id)
+            if total == 0:
+                conn.rollback()
+                flash(request, "No ships to fetch images for (no valid IMOs, or no scraped photos yet)", "error")
+                return back("/images")
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
+    runner.poke()
+    note = f", {rejected} values skipped (not valid IMO numbers)" if rejected else ""
+    flash(request, f"Image job {job_id} queued: {total:,} ships, {images.describe(opts)}{note}")
+    return back(f"/jobs/{job_id}")
+
+
+@app.post("/images/preview")
+def images_preview(request: Request, imo: str = Form(""), size: str = Form("big"),
+                   max_width: int = Form(1280), quality: int = Form(75), use_proxies: Optional[str] = Form(None)):
+    """Download + compress one ship's image without saving it, to try compression settings."""
+    require_login(request)
+    opts = images.clean_options(size, max_width, quality)
+    imo_n = int(re.sub(r"(?i)^\s*imo[\s:#-]*", "", imo)) if re.fullmatch(r"(?i)\s*(imo[\s:#-]*)?\d{7}\s*", imo) else None
+    if imo.strip() and imo_n is None:
+        return JSONResponse({"error": "enter a 7-digit IMO number, or leave empty for a random ship"}, 400)
+    pool = runner.pool if use_proxies is not None and len(runner.pool) else None
+    try:
+        with db.session() as conn:
+            r = images.preview(conn, imo_n, opts, pool)
+            total_ships = conn.execute(f"SELECT COUNT(*) FROM ({images.ALL_IMOS_SQL})").fetchone()[0]
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 404)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"download failed: {str(e)[:200]}"}, 502)
+    jpeg = r.pop("jpeg")
+    r.update(data_url="data:image/jpeg;base64," + base64.b64encode(jpeg).decode(), options=opts,
+             total_ships=total_ships, saved_pct=round(100 - r["bytes"] / r["source_bytes"] * 100, 1),
+             est_total=_human(r["bytes"] * total_ships), est_download=_human(r["source_bytes"] * total_ships),
+             bytes_h=_human(r["bytes"]), source_bytes_h=_human(r["source_bytes"]))
+    return r
+
+
+@app.get("/images/{imo:int}.jpg")
+def image_file(imo: int):
+    """Public: the saved image of a ship, by IMO. No login, so other apps can load it."""
+    path = images.image_path(imo)
+    if not path.is_file():
+        raise HTTPException(404, "no image for this IMO")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/data", response_class=HTMLResponse)
 def data_page(request: Request, dataset: str = "layer1", q: str = ""):
     require_login(request)

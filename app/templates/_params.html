@@ -11,7 +11,7 @@
     (rotate the enabled proxies, a different one per request)</label>
   <label class="check"><input type="checkbox" name="skip_existing" {{ 'checked' if p.skip_existing }}> Skip items
     already in the database</label>
-  {% if p.kind is not defined or p.kind != 'layer1' %}
+  {% if p.kind is not defined or p.kind not in ('layer1', 'images') %}
   <label class="check"><input type="checkbox" name="skip_known_ships" {{ 'checked' if p.skip_known_ships }}> Skip ships
     already scraped (IMO jobs and layer 2: no request when a ship with the same IMO is in the ship details)</label>
   {% endif %}

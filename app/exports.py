@@ -50,6 +50,11 @@ DATASETS: Dict[str, Tuple[str, str, str, str]] = {
         "FROM imo_gallery g LEFT JOIN photos_full f ON f.photo_id = g.photo_id_1 {where} ORDER BY g.imo",
         "layer1_imo", "WHERE g.imo IN (SELECT item FROM job_items WHERE job_id=:job)",
     ),
+    "images": (
+        "Images: saved ship images (ship_images), with photographer credit",
+        "SELECT '/images/' || imo || '.jpg' AS path, * FROM ship_images {where} ORDER BY imo",
+        "images", "WHERE imo IN (SELECT item FROM job_items WHERE job_id=:job)",
+    ),
 }
 FORMATS = {"csv": "CSV", "xlsx": "Excel (.xlsx)", "jsonl": "JSON Lines", "json": "JSON"}
 XLSX_MAX_ROWS = 1_048_575
@@ -164,7 +169,7 @@ def write_xlsx(dataset: str, job: Optional[int]) -> Path:
         conn.close()
 
 
-DATA_TABLES = ["mmsi_gallery", "imo_gallery", "ships", "photos", "missing"]
+DATA_TABLES = ["mmsi_gallery", "imo_gallery", "ships", "photos", "missing", "ship_images"]
 
 
 def write_sqlite() -> Path:

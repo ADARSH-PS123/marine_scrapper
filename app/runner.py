@@ -10,6 +10,7 @@ and retries the blocked items first. Stops after `max_backoffs` cool-downs in a 
 a single success.
 """
 
+import json
 import sqlite3
 import threading
 import time
@@ -18,7 +19,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from typing import Any, Deque, Dict, Iterator, List, Optional, Set, Tuple
 
-from . import db
+from . import db, images
 from .config import LOG_DIR, MAX_WORKERS
 from .scraper import (Cancelled, NotFound, ProxyPool, blocked_status, now_iso, proxy_host, save_gallery,
                       save_imo_gallery, save_missing, save_photo, scrape_imo, scrape_mmsi, scrape_photo)
@@ -28,7 +29,9 @@ KINDS = {
     "layer1": (scrape_mmsi, save_gallery),
     "layer1_imo": (scrape_imo, save_imo_gallery),
     "layer2": (scrape_photo, save_photo),
+    "images": (None, images.save),          # work() calls images.process with the job's options
 }
+LABELS = {"layer1": "MMSI", "layer1_imo": "IMO", "layer2": "photo", "images": "IMO"}
 
 BACKOFF_BASE_S = 300      # first cool-down; doubles each time, up to BACKOFF_MAX_S
 BACKOFF_MAX_S = 3600
@@ -58,6 +61,8 @@ class JobRun:
         self.backoff_after: int = row["backoff_after"]
         self.max_backoffs: int = row["max_backoffs"]
         self.max_delay: float = row["max_delay"]
+        self.options: Dict[str, Any] = {**images.DEFAULTS, **json.loads(row["options"] or "{}")}
+        self.photo_for: Dict[int, Dict[str, Any]] = {}     # images: IMO -> photo to download
 
         self.stop = threading.Event()
         self.stop_reason = ""
@@ -146,7 +151,18 @@ class JobRun:
             if not items:
                 return
             last = items[-1]
-            skip: Set[int] = self._existing(conn, items) if self.skip_existing else set()
+            missing: Set[int] = set()
+            if self.kind == "images":
+                found = images.newest_photos(conn, items)
+                self.photo_for.update(found)
+                missing = set(items) - set(found)
+                if missing:
+                    conn.executemany("UPDATE job_items SET state=? WHERE job_id=? AND item=?",
+                                     [(db.ITEM_MISSING, self.job_id, i) for i in missing])
+                    self.counts["missing"] += len(missing)
+                skip: Set[int] = images.already_saved(conn, found, self.options) if self.skip_existing else set()
+            else:
+                skip = self._existing(conn, items) if self.skip_existing else set()
             if self.skip_known_ships:
                 known = self._known_ships(conn, items) - skip
                 if known:
@@ -157,7 +173,7 @@ class JobRun:
                                  [(db.ITEM_SKIPPED, self.job_id, i) for i in skip])
                 self.counts["skipped"] += len(skip)
             for i in items:
-                if i not in skip:
+                if i not in skip and i not in missing:
                     yield i
 
     # -- work (worker threads: fetch + parse only) ----------------------------
@@ -165,9 +181,12 @@ class JobRun:
         if self.stop.is_set():
             return item, "cancelled", None, None
         pool = self.runner.pool if self.use_proxies else None
-        scrape = KINDS[self.kind][0]
+        log = lambda m: self.log(f"  {item}: {m}")  # noqa: E731
         try:
-            value, used = scrape(item, pool, self.stop.wait, lambda m: self.log(f"  {item}: {m}"))
+            if self.kind == "images":
+                value, used = images.process(item, self.photo_for[item], self.options, pool, self.stop.wait, log)
+            else:
+                value, used = KINDS[self.kind][0](item, pool, self.stop.wait, log)
             result = (item, "ok", value, used)
         except Cancelled:
             return item, "cancelled", None, None
@@ -185,21 +204,29 @@ class JobRun:
         via = f"[{proxy_host(used)}]"
         ps = self.proxy_stats[used] if used else None
         layer1 = self.kind in db.LAYER1
-        label = db.LAYER1[self.kind][2] if layer1 else "photo"
+        label = LABELS.get(self.kind, "item")
         if status in ("ok", "miss"):
             if status == "ok":
                 KINDS[self.kind][1](conn, value)
                 state, key = db.ITEM_OK, "ok"
-                if layer1:
+                if self.kind == "images":
+                    self.log(f"OK    {label} {item}  photo {value['photo_id']}  "
+                             f"{value['source_bytes'] // 1024} KB -> {value['bytes'] // 1024} KB  "
+                             f"{value['width']}x{value['height']}  {via}", to_file=False)
+                    if self.counts["ok"] % 100 == 0 and images.disk_free() < images.MIN_FREE_BYTES:
+                        self.halt("less than 2 GB disk space left", error=True)
+                elif layer1:
                     ids = ", ".join(map(str, value["photo_ids"])) or "-"
                     self.log(f"OK    {label} {item}  {value['ship_name'] or '-'}  {value['total_photos']} photos  "
                              f"ids: {ids}  {via}", to_file=False)
                 else:
                     self.log(f"OK    {label} {item}  {value['title'] or '-'}  {via}", to_file=False)
             else:
-                save_missing(conn, item)
+                if self.kind != "images":
+                    save_missing(conn, item)
                 state, key = db.ITEM_MISSING, "missing"
-                self.log(f"MISS  {label} {item}: no photo with this id  {via}", to_file=False)
+                self.log(f"MISS  {label} {item}: {'image not found' if self.kind == 'images' else 'no photo with this id'}"
+                         f"  {via}", to_file=False)
             if ps:
                 ps[0] += 1
             self.fails_in_row = self.blocked_in_row = self.backoff_level = 0

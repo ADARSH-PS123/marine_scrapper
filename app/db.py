@@ -100,6 +100,24 @@ CREATE TABLE IF NOT EXISTS photos (
 CREATE INDEX IF NOT EXISTS photos_ship_id ON photos(ship_id);
 CREATE INDEX IF NOT EXISTS photos_imo     ON photos(imo);
 
+-- Compressed ship images: DATA_DIR/images/<imo>.jpg, newest photo of the ship
+CREATE TABLE IF NOT EXISTS ship_images (
+    imo            INTEGER PRIMARY KEY,
+    photo_id       INTEGER NOT NULL,
+    photographer   TEXT,
+    source_size    TEXT NOT NULL,             -- big | middle
+    source_url     TEXT NOT NULL,
+    source_bytes   INTEGER,
+    source_width   INTEGER,
+    source_height  INTEGER,
+    width          INTEGER,
+    height         INTEGER,
+    bytes          INTEGER,
+    max_width      INTEGER,
+    quality        INTEGER,
+    saved_at       TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS missing (
     photo_id    INTEGER PRIMARY KEY,
     checked_at  TEXT NOT NULL
@@ -120,7 +138,7 @@ FROM photos p LEFT JOIN ships s ON s.ship_id = p.ship_id;
 CREATE TABLE IF NOT EXISTS jobs (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     kind           TEXT NOT NULL,             -- layer1 (MMSI -> photo ids) | layer1_imo (IMO -> photo ids)
-                                              -- | layer2 (photo id -> details)
+                                              -- | layer2 (photo id -> details) | images (IMO -> jpg)
     name           TEXT NOT NULL,
     state          TEXT NOT NULL,             -- queued | running | stopping | stopped | done | error
     source         TEXT,                      -- where the items came from, for display
@@ -130,6 +148,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     use_proxies    INTEGER NOT NULL DEFAULT 1,
     skip_existing  INTEGER NOT NULL DEFAULT 1,
     skip_known_ships INTEGER NOT NULL DEFAULT 1,  -- IMO / layer-2 jobs: skip items whose IMO is in ships
+    options        TEXT,                      -- JSON, image jobs: size, max_width, quality
     backoff_after  INTEGER NOT NULL DEFAULT 5,
     max_backoffs   INTEGER NOT NULL DEFAULT 6,
     max_delay      REAL NOT NULL DEFAULT 30,
@@ -202,6 +221,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = columns("jobs")
     if cols and "skip_known_ships" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN skip_known_ships INTEGER NOT NULL DEFAULT 1")
+    if cols and "options" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN options TEXT")
     cols = columns("job_items")
     if cols and "imo" not in cols:
         conn.execute("ALTER TABLE job_items ADD COLUMN imo INTEGER")

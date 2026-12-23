@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import re
 import sqlite3
 from typing import Any, BinaryIO, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
@@ -66,15 +67,16 @@ def parse_photo_id(s: Any) -> Optional[int]:
     return int(m.group(1)) if m and int(m.group(1)) > 0 else None
 
 
-def create_job(conn: sqlite3.Connection, kind: str, name: str, source: str, params: Dict[str, Any]) -> int:
+def create_job(conn: sqlite3.Connection, kind: str, name: str, source: str, params: Dict[str, Any],
+               options: Optional[Dict[str, Any]] = None) -> int:
     cur = conn.execute(
         "INSERT INTO jobs (kind, name, state, source, workers, delay, use_proxies, skip_existing, "
-        "skip_known_ships, backoff_after, max_backoffs, max_delay, created_at) "
-        "VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "skip_known_ships, backoff_after, max_backoffs, max_delay, created_at, options) "
+        "VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (kind, name, source, params["workers"], params["delay"], int(params["use_proxies"]),
          int(params["skip_existing"]), int(params["skip_known_ships"]),
          params["backoff_after"], params["max_backoffs"],
-         params["max_delay"], now_iso()))
+         params["max_delay"], now_iso(), json.dumps(options) if options else None))
     return int(cur.lastrowid)
 
 
