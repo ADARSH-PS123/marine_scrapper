@@ -48,6 +48,7 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 
 button, .button { font: inherit; padding: 7px 14px; border: 1px solid #cfd4dc; border-radius: 6px; background: #fff;
   color: var(--text); cursor: pointer; display: inline-block; }
+[hidden] { display: none !important; }   /* the display above would show hidden buttons */
 button:hover, .button:hover { border-color: #9aa3af; text-decoration: none; }
 .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .primary:hover { background: #1a5fcc; }
